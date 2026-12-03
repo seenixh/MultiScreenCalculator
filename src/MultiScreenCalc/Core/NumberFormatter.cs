@@ -60,8 +60,11 @@ public static class NumberFormatter
         return s;
     }
 
-    /// <summary>Formats an internal expression for display (culture decimal point, digit grouping, readable symbols).</summary>
-    public static string FormatExpression(string expr, bool grouping)
+    /// <summary>
+    /// Formats an internal expression for display (culture decimal point, digit grouping, readable symbols).
+    /// In Programmer mode <paramref name="numberBase"/> shows whole numbers in hex, octal or binary.
+    /// </summary>
+    public static string FormatExpression(string expr, bool grouping, int numberBase = 10)
     {
         if (string.IsNullOrEmpty(expr)) return "";
         var nfi = Nfi;
@@ -75,6 +78,11 @@ public static class NumberFormatter
                 int start = i;
                 while (i < expr.Length && ExpressionEditor.IsDigitOrDot(expr[i])) i++;
                 string num = expr[start..i];
+                if (numberBase != 10 && !num.Contains('.'))
+                {
+                    sb.Append(ProgrammerEngine.ToBase(System.Numerics.BigInteger.Parse(num, CultureInfo.InvariantCulture), numberBase));
+                    continue;
+                }
                 int dot = num.IndexOf('.');
                 string ip = dot >= 0 ? num[..dot] : num;
                 if (grouping && ip.Length > 3) ip = Group(ip, nfi.NumberGroupSeparator);
@@ -86,7 +94,7 @@ public static class NumberFormatter
                 int start = i;
                 while (i < expr.Length && ExpressionEditor.IsLetter(expr[i])) i++;
                 string name = expr[start..i];
-                sb.Append(FunctionDisplayNames.TryGetValue(name, out var display) ? display : name);
+                sb.Append(name == "not" ? "NOT" : FunctionDisplayNames.TryGetValue(name, out var display) ? display : name);
             }
             else
             {
@@ -96,6 +104,13 @@ public static class NumberFormatter
                     CalcEngine.YRoot => " yroot ",
                     CalcEngine.Mod => " mod ",
                     CalcEngine.LogBase => " log base ",
+                    ProgrammerEngine.And => " AND ",
+                    ProgrammerEngine.Or => " OR ",
+                    ProgrammerEngine.Xor => " XOR ",
+                    ProgrammerEngine.Nand => " NAND ",
+                    ProgrammerEngine.Nor => " NOR ",
+                    ProgrammerEngine.ShiftLeft => " Lsh ",
+                    ProgrammerEngine.ShiftRight => " Rsh ",
                     _ => c.ToString(),
                 });
                 i++;

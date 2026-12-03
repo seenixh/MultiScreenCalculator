@@ -348,6 +348,81 @@ internal static class SelfTest
             svm.SetMode("Standard");
             Check("F-E off again in standard", svm.Active.ResultText, "1,250.00");
 
+            // ---- Programmer engine ----
+            static string P(string e, int bits = 64, ShiftKind shift = ShiftKind.Arithmetic) =>
+                ProgrammerEngine.Evaluate(e, bits, shift).ToString(CultureInfo.InvariantCulture);
+            Check("prog add", P("255+1"), "256");
+            Check("prog int div", P("7÷2"), "3");
+            Check("prog int div neg", P("−7÷2"), "-3");
+            Check("prog mod", P("7⨸3"), "1");
+            Check("prog and", P("12∧10"), "8");
+            Check("prog or", P("12∨10"), "14");
+            Check("prog xor", P("12⊕10"), "6");
+            Check("prog nand", P("12⊼10", 8), "-9");
+            Check("prog nor", P("12⊽10", 8), "-15");
+            Check("prog not", P("not(0)", 8), "-1");
+            Check("prog lsh", P("1«4"), "16");
+            Check("prog rsh arith", P("−16»2", 8), "-4");
+            Check("prog rsh logical", P("−16»2", 8, ShiftKind.Logical), "60");
+            Check("prog rotate left", P("128«1", 8, ShiftKind.Rotate), "1");
+            Check("prog rotate right", P("1»1", 8, ShiftKind.Rotate), "-128");
+            Check("prog byte wrap", P("127+1", 8), "-128");
+            Check("prog word wrap", P("65535+1", 16), "0");
+            Check("prog precedence", P("1+2×3∧7"), "7");
+            Check("prog shift precedence", P("1+1«2"), "8");
+            Check("prog div zero", Sci("7÷0"), "ERR:Cannot divide by zero");
+            Check("fmt hex neg byte", ProgrammerEngine.Format(-1, 16, 8, true), "FF");
+            Check("fmt hex qword neg", ProgrammerEngine.Format(-1, 16, 64, true), "FFFF FFFF FFFF FFFF");
+            Check("fmt bin", ProgrammerEngine.Format(10, 2, 64, true), "1010");
+            Check("fmt bin group", ProgrammerEngine.Format(255, 2, 64, true), "1111 1111");
+            Check("fmt oct", ProgrammerEngine.Format(8, 8, 64, false), "10");
+            Check("fmt dec neg", ProgrammerEngine.Format(-5, 10, 8, false), "-5");
+            Check("ed digit hex", E.AppendDigitInBase("1", 15, 16, 64), "31");
+            Check("ed digit hex after op", E.AppendDigitInBase("31+", 10, 16, 64), "31+10");
+            Check("ed digit overflow", E.AppendDigitInBase("255", 1, 16, 8), "255");
+            Check("ed back hex", E.BackspaceInBase("31", 16), "1");
+            Check("ed back hex last", E.BackspaceInBase("12+1", 16), "12+");
+            Check("fmt expr hex", NumberFormatter.FormatExpression("255∧15", true, 16), "FF AND F");
+            var pvm = new MainViewModel(new AppSettings { Mode = "Programmer", ProgrammerBase = 16 });
+            foreach (var k in new[] { "xF", "xF", "and", "xF" }) pvm.Press(k);
+            Check("vm prog expr", pvm.Active.ExpressionText, "FF AND F");
+            Check("vm prog result hex", pvm.Active.ResultText, "F");
+            Check("vm prog panel", $"{pvm.HexText}|{pvm.DecText}|{pvm.OctText}|{pvm.BinText}", "F|15|17|1111");
+            pvm.SetProgrammerBase(2);
+            Check("vm prog base switch", pvm.Active.ExpressionText, "11111111 AND 1111");
+            pvm.Press("7");
+            Check("vm prog digit ignored in bin", pvm.Active.Expression, "255∧15");
+            pvm.SetMode("Standard");
+            Check("vm prog expr in standard", pvm.Active.ResultText, "15.00");
+            pvm.SetMode("Programmer");
+            pvm.Press("C");
+            foreach (var k in new[] { "1", "0", "1", "+", "1" }) pvm.Press(k);
+            pvm.CycleWordSize(); pvm.CycleWordSize(); pvm.CycleWordSize(); // → BYTE
+            Check("vm word size", pvm.WordSizeText, "BYTE");
+            Check("vm prog bin result", pvm.Active.ResultText, "110");
+            CalcEngine.Programmer = false; CalcEngine.WordBits = 64; CalcEngine.Shift = ShiftKind.Arithmetic;
+
+            // ---- Date calculation ----
+            var d1 = DateCalc.Between(new DateTime(2024, 1, 31), new DateTime(2024, 3, 1));
+            Check("date diff months", DateCalc.Describe(d1), "1 month, 1 day");
+            Check("date diff total", d1.TotalDays, 30);
+            var d2 = DateCalc.Between(new DateTime(2021, 2, 28), new DateTime(2020, 2, 29));
+            Check("date diff swapped leap", DateCalc.Describe(d2), "1 year"); // Feb 28 is the anniversary of Feb 29 in a non-leap year
+            Check("date diff swapped total", d2.TotalDays, 365);
+            Check("vm prog C clears", new Func<string>(() =>
+            {
+                var cv = new MainViewModel(new AppSettings { Mode = "Programmer", ProgrammerBase = 16 });
+                foreach (var k in new[] { "xA", "C", "1" }) cv.Press(k);
+                CalcEngine.Programmer = false;
+                return cv.Active.Expression;
+            })(), "1");
+            Check("date diff year", DateCalc.Describe(DateCalc.Between(new DateTime(2025, 6, 15), new DateTime(2026, 6, 15))), "1 year");
+            Check("date same", DateCalc.Describe(DateCalc.Between(DateTime.Today, DateTime.Today)), "Same dates");
+            Check("date weeks", DateCalc.Describe(DateCalc.Between(new DateTime(2026, 1, 1), new DateTime(2026, 1, 18))), "2 weeks, 3 days");
+            Check("date add month end", DateCalc.Add(new DateTime(2026, 1, 31), 0, 1, 0, false)?.ToString("yyyy-MM-dd"), "2026-02-28");
+            Check("date subtract", DateCalc.Add(new DateTime(2026, 3, 1), 1, 0, 1, true)?.ToString("yyyy-MM-dd"), "2025-02-28");
+            Check("date out of range", DateCalc.Add(new DateTime(9999, 12, 1), 1, 0, 0, false), null);
+
             // ---- Updater: release parsing ----
             Check("ver v-prefix", Releases.ParseVersion("v1.2.3")?.ToString(), "1.2.3");
             Check("ver short", Releases.ParseVersion("1.2")?.ToString(), "1.2.0");

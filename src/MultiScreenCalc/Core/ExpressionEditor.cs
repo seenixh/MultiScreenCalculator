@@ -10,8 +10,8 @@ namespace MultiScreenCalc.Core;
 public static class ExpressionEditor
 {
     public const int MaxDigits = 20;
-    public const string BinaryOperators = "+−×÷^ʸ⨸ℓ";
-    private const string AllowedSymbols = "0123456789.+−×÷()%²³!√∛^ʸ⨸ℓπℯ";
+    public const string BinaryOperators = "+−×÷^ʸ⨸ℓ" + ProgrammerEngine.Operators;
+    private const string AllowedSymbols = "0123456789.+−×÷()%²³!√∛^ʸ⨸ℓπℯ" + ProgrammerEngine.Operators;
 
     public static bool IsDigit(char c) => c >= '0' && c <= '9';
     public static bool IsDigitOrDot(char c) => IsDigit(c) || c == '.';
@@ -125,6 +125,35 @@ public static class ExpressionEditor
             if (digits >= MaxDigits) return e;
         }
         return e + d;
+    }
+
+    /// <summary>
+    /// Programmer mode: types a digit in <paramref name="base"/>. Numbers are stored in decimal, so the current
+    /// number becomes value × base + digit. Ignored if it would no longer fit in the word size.
+    /// </summary>
+    public static string AppendDigitInBase(string e, int digit, int @base, int bits)
+    {
+        if (EndsWithClosedOperand(e)) e += '×';
+        int ns = CurrentNumberStart(e);
+        if (ns >= 0)
+        {
+            string token = e[ns..];
+            if (token.Contains('.')) return e;
+            var value = System.Numerics.BigInteger.Parse(token, CultureInfo.InvariantCulture) * @base + digit;
+            if (value > ProgrammerEngine.Mask(bits)) return e;
+            return e[..ns] + value.ToString(CultureInfo.InvariantCulture);
+        }
+        return e + digit.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Programmer mode backspace: removes the last digit of the current number in <paramref name="base"/>.</summary>
+    public static string BackspaceInBase(string e, int @base)
+    {
+        int ns = CurrentNumberStart(e);
+        if (ns < 0 || e[ns..].Contains('.')) return Backspace(e);
+        var value = System.Numerics.BigInteger.Parse(e[ns..], CultureInfo.InvariantCulture);
+        if (value < @base) return e[..ns];
+        return e[..ns] + (value / @base).ToString(CultureInfo.InvariantCulture);
     }
 
     public static string AppendDecimal(string e)

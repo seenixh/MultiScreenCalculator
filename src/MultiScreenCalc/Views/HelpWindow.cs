@@ -41,14 +41,32 @@ public sealed class HelpWindow : Window
             ("Right-click the tape", "Change the tape's text color and size, or move it to the other side"),
             ("Drag the tape's edge", "Drag the window edge on the tape's side to resize only the tape"),
         }),
+        ("Modes", new[]
+        {
+            ("Alt+1 … Alt+4", "Standard, Scientific, Programmer, Date calculation (also at the top of the ☰ menu)"),
+        }),
         ("Scientific mode", new[]
         {
-            ("Alt+1 / Alt+2", "Standard / Scientific keypad (also ☰ → Standard / Scientific)"),
             ("^   !", "Power, factorial"),
             ("S  O  T", "sin, cos, tan (scientific keypad)"),
             ("L  N  P  |", "log, ln, π, absolute value (scientific keypad)"),
             ("2nd", "Switches keys to x³, ∛x, ʸ√x, 2ˣ, logᵧx, eˣ"),
             ("DEG / F-E", "Angle unit (degrees, radians, gradians) / results in e-notation"),
+        }),
+        ("Programmer mode", new[]
+        {
+            ("HEX DEC OCT BIN", "Shows the active screen in every base. Click one to type in that base"),
+            ("A … F", "Hex digits (when HEX is selected)"),
+            ("&   |   ^   ~", "AND, OR, XOR, NOT (NAND and NOR are in the Bitwise menu)"),
+            ("<   >", "Shift left / right. Bit shift picks arithmetic, logical or rotating shifts"),
+            ("%", "Modulo (remainder)"),
+            ("QWORD", "Click to cycle the word size: 64, 32, 16 or 8 bits"),
+        }),
+        ("Date calculation", new[]
+        {
+            ("Date difference", "Years, months, weeks and days between two dates, plus the total number of days"),
+            ("Use N days", "Puts the number of days into the active screen to keep calculating with it"),
+            ("Add or subtract", "Adds years, months and days to a date, or subtracts them"),
         }),
         ("Memory", new[]
         {

@@ -46,36 +46,58 @@ public partial class MainWindow
 
     private bool IsScientific => _mode == "Scientific";
 
+    /// <summary>The keys of the keypad currently shown (for keyboard flashes and effects).</summary>
+    private Dictionary<string, Button> CurrentKeyButtons => _mode switch
+    {
+        "Scientific" => _sciButtons,
+        "Programmer" => _progButtons,
+        _ => _keyButtons,
+    };
+
+    private static double KeypadHeightFor(string mode) => mode switch
+    {
+        "Scientific" => SciKeypadHeight,
+        "Programmer" => ProgKeypadHeight,
+        _ => StdKeypadHeight, // Standard and Date calculation
+    };
+
     // ===================== Mode =====================
 
-    /// <summary>Shows the standard or scientific keypad. The window grows/shrinks by the keypad difference so the screens keep their space.</summary>
+    /// <summary>
+    /// Shows the Standard, Scientific or Programmer keypad, or the Date calculation panel. The window grows or
+    /// shrinks by the difference in height, so the screens keep their space.
+    /// </summary>
     private void ApplyMode(string mode, bool adjustWindow)
     {
-        if (mode != "Scientific") mode = "Standard";
-        bool sci = mode == "Scientific";
+        if (mode is not ("Scientific" or "Programmer" or "Date")) mode = "Standard";
         bool changed = mode != _mode;
-        double diff = SciKeypadHeight - StdKeypadHeight;
+        double delta = KeypadHeightFor(mode) - KeypadHeightFor(_mode);
+        double minHeight = BaseMinHeight + (KeypadHeightFor(mode) - StdKeypadHeight);
 
-        if (changed && adjustWindow && WindowState == WindowState.Normal)
+        if (changed && adjustWindow && WindowState == WindowState.Normal && delta != 0)
         {
-            if (sci)
+            double current = double.IsNaN(Height) ? ActualHeight : Height;
+            if (delta > 0)
             {
-                Height = (double.IsNaN(Height) ? ActualHeight : Height) + diff;
-                MinHeight = BaseMinHeight + diff;
+                Height = current + delta;
+                MinHeight = minHeight;
                 var work = SystemParameters.WorkArea;
                 if (!double.IsNaN(Top) && Top + Height > work.Bottom) Top = Math.Max(work.Top, work.Bottom - Height);
             }
             else
             {
-                MinHeight = BaseMinHeight;
-                Height = Math.Max(BaseMinHeight, (double.IsNaN(Height) ? ActualHeight : Height) - diff);
+                MinHeight = minHeight;
+                Height = Math.Max(minHeight, current + delta);
             }
         }
-        else MinHeight = BaseMinHeight + (sci ? diff : 0);
+        else MinHeight = minHeight;
 
-        Keypad.Visibility = sci ? Visibility.Collapsed : Visibility.Visible;
-        SciKeypad.Visibility = sci ? Visibility.Visible : Visibility.Collapsed;
+        Keypad.Visibility = mode == "Standard" ? Visibility.Visible : Visibility.Collapsed;
+        SciKeypad.Visibility = mode == "Scientific" ? Visibility.Visible : Visibility.Collapsed;
+        ProgKeypad.Visibility = mode == "Programmer" ? Visibility.Visible : Visibility.Collapsed;
+        DatePanel.Visibility = mode == "Date" ? Visibility.Visible : Visibility.Collapsed;
         _mode = mode;
+        if (mode == "Programmer") UpdateProgrammerUi();
         if (_second) ToggleSecond();
         CancelKeyMove();
         if (_vm.Settings.Mode != mode)

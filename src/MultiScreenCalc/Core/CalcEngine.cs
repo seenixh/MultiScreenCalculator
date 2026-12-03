@@ -59,6 +59,11 @@ public static class CalcEngine
     /// <summary>Angle unit for trigonometry (set from the app's settings).</summary>
     public static AngleMode Angle { get; set; } = AngleMode.Deg;
 
+    /// <summary>Programmer mode: integer results wrapped to <see cref="WordBits"/>.</summary>
+    public static bool Programmer { get; set; }
+    public static int WordBits { get; set; } = 64;
+    public static ShiftKind Shift { get; set; } = ShiftKind.Arithmetic;
+
     public static readonly HashSet<string> Functions = new(StringComparer.Ordinal)
     {
         "sin", "cos", "tan", "sec", "csc", "cot",
@@ -68,7 +73,7 @@ public static class CalcEngine
         "log", "ln", "abs", "floor", "ceil",
     };
 
-    private const string TrailingIncomplete = "+−×÷√∛(^ʸ⨸ℓ";
+    private const string TrailingIncomplete = "+−×÷√∛(^ʸ⨸ℓ" + ProgrammerEngine.Operators;
 
     private static bool IsDigit(char c) => c >= '0' && c <= '9';
     private static bool IsLetter(char c) => c >= 'a' && c <= 'z';
@@ -91,8 +96,43 @@ public static class CalcEngine
 
     public static CalcResult Evaluate(string expr, AngleMode? angle = null)
     {
-        var mode = angle ?? Angle;
         if (string.IsNullOrEmpty(expr)) return new(0m, 0, null);
+        if (Programmer || ProgrammerEngine.UsesProgrammerSyntax(expr)) return EvaluateProgrammer(expr, angle);
+        return EvaluateNormal(expr, angle);
+    }
+
+    /// <summary>
+    /// Integer evaluation for Programmer mode. Expressions with decimals or scientific functions (e.g. typed in
+    /// another mode) are evaluated normally first, then truncated and wrapped to the word size.
+    /// </summary>
+    private static CalcResult EvaluateProgrammer(string expr, AngleMode? angle)
+    {
+        try
+        {
+            System.Numerics.BigInteger value;
+            if (ProgrammerEngine.IsIntegerExpression(expr))
+            {
+                value = ProgrammerEngine.Evaluate(expr, WordBits, Shift);
+            }
+            else
+            {
+                var r = EvaluateNormal(expr, angle);
+                if (!r.Ok) return r;
+                value = r.Exact is decimal d
+                    ? new System.Numerics.BigInteger(Math.Truncate(d))
+                    : new System.Numerics.BigInteger(Math.Truncate(r.Approx));
+                value = ProgrammerEngine.Wrap(value, WordBits);
+            }
+            return new((decimal)value, (double)value, null);
+        }
+        catch (DivideByZeroException) { return new(null, 0, "Cannot divide by zero"); }
+        catch (CalcException ex) { return new(null, 0, ex.Message); }
+        catch (OverflowException) { return new(null, 0, "Overflow"); }
+    }
+
+    private static CalcResult EvaluateNormal(string expr, AngleMode? angle)
+    {
+        var mode = angle ?? Angle;
         try
         {
             decimal v = new Parser<decimal>(expr, mode).Run();

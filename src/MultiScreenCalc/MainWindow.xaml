@@ -247,6 +247,7 @@
                     </Button>
                 </StackPanel>
                 <Button Grid.Column="2" Style="{StaticResource ChipButton}" Margin="0,0,4,0" Click="DecimalsChip_Click"
+                        Visibility="{Binding IsProgrammer, Converter={StaticResource InvBoolToVis}}"
                         ToolTip="Decimal places shown. Click to change.">
                     <TextBlock>
                         <Run Text="Dec" Foreground="{StaticResource TextSecondary}"/>
@@ -351,6 +352,13 @@
             <!-- Scientific keypad: built in code (MainWindow.Scientific.cs), shown instead of the standard one -->
             <Grid x:Name="SciKeypad" Grid.Row="3" Visibility="Collapsed" Margin="-1,0,-1,-1"
                   Button.Click="SciKey_Click" MouseRightButtonUp="Keypad_MouseRightButtonUp"/>
+
+            <!-- Programmer keypad (MainWindow.Programmer.cs) -->
+            <Grid x:Name="ProgKeypad" Grid.Row="3" Visibility="Collapsed" Margin="-1,0,-1,-1"
+                  Button.Click="ProgKey_Click" MouseRightButtonUp="Keypad_MouseRightButtonUp"/>
+
+            <!-- Date calculation panel (MainWindow.Date.cs) -->
+            <Grid x:Name="DatePanel" Grid.Row="3" Visibility="Collapsed" Height="350"/>
         </Grid>
 
         <!-- ===== Color picker ===== -->

@@ -75,8 +75,14 @@ public sealed class AppSettings
     public bool KeyGrowAnimate { get; set; } = true;
     /// <summary>Look for a newer release on GitHub when the app starts.</summary>
     public bool CheckForUpdates { get; set; } = true;
-    /// <summary>"Standard" or "Scientific" keypad.</summary>
+    /// <summary>"Standard", "Scientific", "Programmer" or "Date".</summary>
     public string Mode { get; set; } = "Standard";
+    /// <summary>Programmer mode input/display base: 16, 10, 8 or 2.</summary>
+    public int ProgrammerBase { get; set; } = 10;
+    /// <summary>Programmer mode word size in bits: 64, 32, 16 or 8.</summary>
+    public int WordBits { get; set; } = 64;
+    /// <summary>"Arithmetic", "Logical" or "Rotate".</summary>
+    public string ShiftKind { get; set; } = "Arithmetic";
     /// <summary>"Deg", "Rad" or "Grad" for trigonometry.</summary>
     public string AngleMode { get; set; } = "Deg";
     /// <summary>Show results in e-notation (F-E).</summary>

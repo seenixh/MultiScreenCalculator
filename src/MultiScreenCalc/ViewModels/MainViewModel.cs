@@ -46,6 +46,10 @@ public sealed class MainViewModel : ObservableObject
     {
         Settings = settings;
         CalcEngine.Angle = ParseAngle(settings.AngleMode);
+        CalcEngine.Programmer = settings.Mode == "Programmer";
+        CalcEngine.WordBits = settings.WordBits is 8 or 16 or 32 or 64 ? settings.WordBits : 64;
+        CalcEngine.Shift = ParseShift(settings.ShiftKind);
+        if (settings.ProgrammerBase is not (2 or 8 or 10 or 16)) settings.ProgrammerBase = 10;
         var first = CreateScreen(NextDefaultName());
         Screens.Add(first);
         SetActive(first);
@@ -149,7 +153,73 @@ public sealed class MainViewModel : ObservableObject
 
     internal void OnScreenChanged(ScreenViewModel s)
     {
-        if (!_loading && s == _active) RefreshTape();
+        if (_loading || s != _active) return;
+        RefreshTape();
+        RefreshProgrammerPanel();
+    }
+
+    // ---------- Programmer mode ----------
+
+    public bool IsProgrammer => Settings.Mode == "Programmer";
+    public int ProgrammerBase => Settings.ProgrammerBase;
+    public string HexText { get; private set; } = "0";
+    public string DecText { get; private set; } = "0";
+    public string OctText { get; private set; } = "0";
+    public string BinText { get; private set; } = "0";
+
+    public string WordSizeText => Settings.WordBits switch { 8 => "BYTE", 16 => "WORD", 32 => "DWORD", _ => "QWORD" };
+
+    /// <summary>Shows the active screen's value in all four bases (Programmer mode).</summary>
+    private void RefreshProgrammerPanel()
+    {
+        if (_active == null) return;
+        if (_active.Value is decimal v)
+        {
+            var bi = new System.Numerics.BigInteger(Math.Truncate(v));
+            int bits = CalcEngine.WordBits;
+            HexText = ProgrammerEngine.Format(bi, 16, bits, true);
+            DecText = ProgrammerEngine.Format(bi, 10, bits, Settings.UseGrouping);
+            OctText = ProgrammerEngine.Format(bi, 8, bits, true);
+            BinText = ProgrammerEngine.Format(bi, 2, bits, true);
+        }
+        else HexText = DecText = OctText = BinText = "—";
+        OnPropertyChanged(nameof(HexText));
+        OnPropertyChanged(nameof(DecText));
+        OnPropertyChanged(nameof(OctText));
+        OnPropertyChanged(nameof(BinText));
+    }
+
+    public static ShiftKind ParseShift(string? value) => value switch
+    {
+        "Logical" => ShiftKind.Logical,
+        "Rotate" => ShiftKind.Rotate,
+        _ => ShiftKind.Arithmetic,
+    };
+
+    /// <summary>HEX/DEC/OCT/BIN: numbers are stored in decimal, so this only changes how they're shown and typed.</summary>
+    public void SetProgrammerBase(int @base)
+    {
+        if (@base is not (2 or 8 or 10 or 16) || Settings.ProgrammerBase == @base) return;
+        Settings.ProgrammerBase = @base;
+        OnPropertyChanged(nameof(ProgrammerBase));
+        RefreshAll();
+    }
+
+    /// <summary>QWORD → DWORD → WORD → BYTE → QWORD.</summary>
+    public void CycleWordSize()
+    {
+        int next = Settings.WordBits switch { 64 => 32, 32 => 16, 16 => 8, _ => 64 };
+        Settings.WordBits = next;
+        CalcEngine.WordBits = next;
+        OnPropertyChanged(nameof(WordSizeText));
+        RefreshAll();
+    }
+
+    public void SetShiftKind(ShiftKind kind)
+    {
+        Settings.ShiftKind = kind.ToString();
+        CalcEngine.Shift = kind;
+        RefreshAll();
     }
 
     private void RefreshTape()
@@ -210,12 +280,14 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>F-E (e-notation) only applies on the scientific keypad, like the Windows Calculator.</summary>
     private bool UseENotation => Settings.ScientificNotation && Settings.Mode == "Scientific";
 
-    public string Format(decimal v) =>
-        NumberFormatter.FormatResult(v, Settings.DecimalPlaces, Settings.UseGrouping, UseENotation);
+    public string Format(decimal v) => IsProgrammer
+        ? ProgrammerEngine.Format(new System.Numerics.BigInteger(Math.Truncate(v)), Settings.ProgrammerBase, CalcEngine.WordBits, Settings.UseGrouping)
+        : NumberFormatter.FormatResult(v, Settings.DecimalPlaces, Settings.UseGrouping, UseENotation);
 
     /// <summary>Formats a result too large for exact decimal (always e-notation).</summary>
     public string FormatWide(double v) => NumberFormatter.FormatScientific(v, Settings.DecimalPlaces);
-    public string FormatExpr(string e) => NumberFormatter.FormatExpression(e, Settings.UseGrouping);
+    public string FormatExpr(string e) =>
+        NumberFormatter.FormatExpression(e, Settings.UseGrouping, IsProgrammer ? Settings.ProgrammerBase : 10);
 
     /// <summary>Sizes the screen text to the height each screen gets (screens shrink as more are added).</summary>
     public void SetCardHeight(double h)
@@ -244,6 +316,7 @@ public sealed class MainViewModel : ObservableObject
     public void Press(string key)
     {
         var s = Active;
+        if (IsProgrammer && PressProgrammer(s, key)) return;
         switch (key)
         {
             case "0": case "1": case "2": case "3": case "4":
@@ -290,6 +363,42 @@ public sealed class MainViewModel : ObservableObject
                     Apply(s, e => ExpressionEditor.InsertFunction(e, key), EditMode.ContinueWrap);
                 break;
         }
+    }
+
+    /// <summary>Programmer-mode keys (digits in the current base, A–F, bitwise operators). Returns false for keys handled as usual.</summary>
+    private bool PressProgrammer(ScreenViewModel s, string key)
+    {
+        int @base = Settings.ProgrammerBase, bits = CalcEngine.WordBits;
+        // Digits "0"–"9", and hex digits as "xA"–"xF" (so they can't be confused with the C = clear key).
+        int digit = key.Length == 1 && key[0] is >= '0' and <= '9' ? key[0] - '0'
+                  : key.Length == 2 && key[0] == 'x' && key[1] is >= 'A' and <= 'F' ? key[1] - 'A' + 10
+                  : -1;
+        if (digit >= 0)
+        {
+            if (digit < @base) Apply(s, e => ExpressionEditor.AppendDigitInBase(e, digit, @base, bits), EditMode.New);
+            return true;
+        }
+        switch (key)
+        {
+            case ".": return true; // whole numbers only
+            case "back":
+                if (s.Expression.Length == 0) return true;
+                PushUndo();
+                s.SetExpression(s.JustEvaluated ? s.Expression : ExpressionEditor.BackspaceInBase(s.Expression, @base), false);
+                NotifyChanged();
+                return true;
+            case "%":
+            case "mod": Apply(s, e => ExpressionEditor.AppendOperator(e, CalcEngine.Mod), EditMode.ContinueWrap); return true;
+            case "and": Apply(s, e => ExpressionEditor.AppendOperator(e, ProgrammerEngine.And), EditMode.ContinueWrap); return true;
+            case "or": Apply(s, e => ExpressionEditor.AppendOperator(e, ProgrammerEngine.Or), EditMode.ContinueWrap); return true;
+            case "xor": Apply(s, e => ExpressionEditor.AppendOperator(e, ProgrammerEngine.Xor), EditMode.ContinueWrap); return true;
+            case "nand": Apply(s, e => ExpressionEditor.AppendOperator(e, ProgrammerEngine.Nand), EditMode.ContinueWrap); return true;
+            case "nor": Apply(s, e => ExpressionEditor.AppendOperator(e, ProgrammerEngine.Nor), EditMode.ContinueWrap); return true;
+            case "lsh": Apply(s, e => ExpressionEditor.AppendOperator(e, ProgrammerEngine.ShiftLeft), EditMode.ContinueWrap); return true;
+            case "rsh": Apply(s, e => ExpressionEditor.AppendOperator(e, ProgrammerEngine.ShiftRight), EditMode.ContinueWrap); return true;
+            case "not": Apply(s, e => ExpressionEditor.InsertFunction(e, "not"), EditMode.ContinueWrap); return true;
+        }
+        return false;
     }
 
     private void Apply(ScreenViewModel s, Func<string, string> edit, EditMode mode)
@@ -415,6 +524,7 @@ public sealed class MainViewModel : ObservableObject
 
     public void InsertValue(ScreenViewModel target, decimal value)
     {
+        if (IsProgrammer) value = Math.Truncate(value); // whole numbers only
         string basis = target.JustEvaluated ? "" : target.Expression;
         string next = ExpressionEditor.InsertValue(basis, value);
         if (next.Length > MaxExpressionLength)
@@ -483,6 +593,7 @@ public sealed class MainViewModel : ObservableObject
         s.IsActive = true;
         OnPropertyChanged(nameof(Active));
         RefreshTape();
+        RefreshProgrammerPanel();
         ActiveChanged?.Invoke();
     }
 
@@ -768,6 +879,8 @@ public sealed class MainViewModel : ObservableObject
     {
         if (Settings.Mode == mode) return;
         Settings.Mode = mode;
+        CalcEngine.Programmer = mode == "Programmer";
+        OnPropertyChanged(nameof(IsProgrammer));
         RefreshAll();
     }
 
@@ -778,6 +891,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(MemoryText));
         OnPropertyChanged(nameof(DecimalsText));
         RefreshTape();
+        RefreshProgrammerPanel();
         SettingsChanged?.Invoke();
     }
 

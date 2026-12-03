@@ -137,6 +137,8 @@ public partial class MainWindow : Window
         ApplyWindowSettings(settings);
         ApplyTapeSide(settings.TapeSide, adjustWindow: opts.Width == null && settings.WindowWidth == null);
         BuildScientificKeypad();
+        BuildProgrammerKeypad();
+        BuildDatePanel();
         if (opts.Mode != null) settings.Mode = opts.Mode;
         // A saved window height already fits the saved keypad; otherwise grow for the taller scientific keypad.
         ApplyMode(settings.Mode, adjustWindow: opts.Height == null && settings.WindowHeight == null);
@@ -164,7 +166,7 @@ public partial class MainWindow : Window
             foreach (char ch in _opts.Keys)
             {
                 if (ch == 'N') _vm.AddScreen();
-                else if (MapChar(ch, IsScientific) is { } k) _vm.Press(k);
+                else if (MapChar(ch, _mode) is { } k) _vm.Press(k);
             }
         }
         if (_firstRun) ShowToast("Tip: press F1 to see all keyboard shortcuts");
@@ -462,10 +464,16 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (alt && !ctrl && (key is Key.D1 or Key.NumPad1 or Key.D2 or Key.NumPad2))
+        if (alt && !ctrl && (key is Key.D1 or Key.NumPad1 or Key.D2 or Key.NumPad2 or Key.D3 or Key.NumPad3 or Key.D4 or Key.NumPad4))
         {
-            // Alt+1 / Alt+2 switch between the standard and scientific keypads, like the Windows Calculator.
-            ApplyMode(key is Key.D2 or Key.NumPad2 ? "Scientific" : "Standard", true);
+            // Alt+1…4: Standard, Scientific, Programmer, Date calculation — like the Windows Calculator.
+            ApplyMode(key switch
+            {
+                Key.D2 or Key.NumPad2 => "Scientific",
+                Key.D3 or Key.NumPad3 => "Programmer",
+                Key.D4 or Key.NumPad4 => "Date",
+                _ => "Standard",
+            }, true);
             e.Handled = true;
             return;
         }
@@ -541,7 +549,7 @@ public partial class MainWindow : Window
         bool handled = false;
         foreach (char ch in e.Text)
         {
-            if (MapChar(ch, IsScientific) is { } k)
+            if (MapChar(ch, _mode) is { } k)
             {
                 PressFromKeyboard(k);
                 handled = true;
@@ -550,11 +558,30 @@ public partial class MainWindow : Window
         if (handled) e.Handled = true;
     }
 
-    /// <summary>Maps a typed character to a key. Letters for scientific functions only apply on the scientific keypad.</summary>
-    internal static string? MapChar(char ch, bool scientific = false)
+    /// <summary>
+    /// Maps a typed character to a key. Letters for scientific functions only apply on the scientific keypad;
+    /// on the programmer keypad a–f are hex digits and &amp; | ^ ~ &lt; &gt; are bitwise operators.
+    /// </summary>
+    internal static string? MapChar(char ch, string? mode = null)
     {
         if (ch >= '0' && ch <= '9') return ch.ToString();
-        if (scientific)
+        if (mode == "Programmer")
+        {
+            string? prog = ch switch
+            {
+                >= 'a' and <= 'f' => "x" + char.ToUpperInvariant(ch),
+                >= 'A' and <= 'F' => "x" + ch,
+                '&' => "and",
+                '|' => "or",
+                '^' => "xor",
+                '~' => "not",
+                '<' => "lsh",
+                '>' => "rsh",
+                _ => null,
+            };
+            if (prog != null) return prog;
+        }
+        if (mode == "Scientific")
         {
             string? sci = ch switch
             {
@@ -593,7 +620,7 @@ public partial class MainWindow : Window
     private void PressFromKeyboard(string key)
     {
         EndRenameIfAny();
-        if ((IsScientific ? _sciButtons : _keyButtons).TryGetValue(key, out var b))
+        if (CurrentKeyButtons.TryGetValue(key, out var b))
         {
             Flash(b);
             GlowKey(b);
@@ -997,7 +1024,7 @@ public partial class MainWindow : Window
     {
         var colors = _vm.Settings.KeyColors;
         // Colors are stored per key, so a digit colored on one keypad has the same color on the other.
-        foreach (var b in _keyButtons.Values.Concat(_sciButtons.Values))
+        foreach (var b in _keyButtons.Values.Concat(_sciButtons.Values).Concat(_progButtons.Values))
         {
             if (b.Tag is not string tag) continue;
             KeyColorSetting? kc = null;
@@ -1309,7 +1336,7 @@ public partial class MainWindow : Window
         cm.Items.Add(Item("Move this key…", () => StartKeyMove(tag), null, ""));
         cm.Items.Add(Item("Reset to default layout", ResetKeyLayout, null, "", !KeypadLayout.IsDefault(_keyLayout)));
         cm.Items.Add(Item("Reset all key colors", () => ResetKeyColors(null), null, null, _vm.Settings.KeyColors != null));
-        if (_sciButtons.ContainsValue(key))
+        if (!_keyButtons.ContainsValue(key))
         {
             // Rearranging keys is only available on the standard keypad.
             foreach (var mi in cm.Items.OfType<MenuItem>().Where(m => m.Header is "Move this key…" or "Reset to default layout").ToList())
@@ -1399,8 +1426,10 @@ public partial class MainWindow : Window
     {
         EndRenameIfAny();
         var cm = new ContextMenu { PlacementTarget = MenuButton, Placement = PlacementMode.Bottom };
-        cm.Items.Add(Item("Standard", () => ApplyMode("Standard", true), "Alt+1", null, true, !IsScientific));
-        cm.Items.Add(Item("Scientific", () => ApplyMode("Scientific", true), "Alt+2", null, true, IsScientific));
+        cm.Items.Add(Item("Standard", () => ApplyMode("Standard", true), "Alt+1", null, true, _mode == "Standard"));
+        cm.Items.Add(Item("Scientific", () => ApplyMode("Scientific", true), "Alt+2", null, true, _mode == "Scientific"));
+        cm.Items.Add(Item("Programmer", () => ApplyMode("Programmer", true), "Alt+3", null, true, _mode == "Programmer"));
+        cm.Items.Add(Item("Date calculation", () => ApplyMode("Date", true), "Alt+4", null, true, _mode == "Date"));
         cm.Items.Add(new Separator());
         cm.Items.Add(Item("New screen", () => _vm.AddScreen(), "Ctrl+N", ""));
         cm.Items.Add(Item("Clear all screens", _vm.ClearAllScreens, null, ""));
