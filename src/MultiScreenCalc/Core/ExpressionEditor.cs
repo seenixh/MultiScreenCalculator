@@ -11,27 +11,35 @@ public static class ExpressionEditor
 {
     public const int MaxDigits = 20;
     public const string BinaryOperators = "+−×÷^ʸ⨸ℓ" + ProgrammerEngine.Operators;
-    private const string AllowedSymbols = "0123456789.+−×÷()%²³!√∛^ʸ⨸ℓπℯ" + ProgrammerEngine.Operators;
+    private const string AllowedSymbols = "0123456789.:+−×÷()%²³!√∛^ʸ⨸ℓπℯｘ" + ProgrammerEngine.Operators + TimeEngine.Units;
 
     public static bool IsDigit(char c) => c >= '0' && c <= '9';
     public static bool IsDigitOrDot(char c) => IsDigit(c) || c == '.';
+    /// <summary>Characters of a number token: digits, the decimal point, and ':' in clock-notation times (1:30:15).</summary>
+    public static bool IsNumberChar(char c) => IsDigit(c) || c == '.' || c == TimeEngine.Colon;
     public static bool IsOperator(char c) => BinaryOperators.IndexOf(c) >= 0;
-    public static bool IsPostfix(char c) => c == '%' || c == '²' || c == '³' || c == '!';
-    public static bool IsConstant(char c) => c == 'π' || c == 'ℯ';
+    /// <summary>Postfix symbols: % ² ³ ! and the time units (1ʰ, 30ᵐ…).</summary>
+    public static bool IsPostfix(char c) => c == '%' || c == '²' || c == '³' || c == '!' || TimeEngine.IsUnit(c);
+    /// <summary>π, e and the graphing variable x.</summary>
+    public static bool IsConstant(char c) => c == 'π' || c == 'ℯ' || c == CalcEngine.VarX;
     public static bool IsLetter(char c) => c >= 'a' && c <= 'z';
     private static bool IsPrefix(char c) => c == '√' || c == '∛';
 
     public static bool EndsWithOperand(string e) =>
-        e.Length > 0 && (IsDigitOrDot(e[^1]) || e[^1] == ')' || IsPostfix(e[^1]) || IsConstant(e[^1]));
+        e.Length > 0 && (IsNumberChar(e[^1]) || e[^1] == ')' || IsPostfix(e[^1]) || IsConstant(e[^1]));
 
+    /// <summary>
+    /// Ends with something a new number can't continue, so typing a digit next means multiplying (2π → 2π×3).
+    /// Not after a time unit: "1ʰ30" continues the time.
+    /// </summary>
     private static bool EndsWithClosedOperand(string e) =>
-        e.Length > 0 && (e[^1] == ')' || IsPostfix(e[^1]) || IsConstant(e[^1]));
+        e.Length > 0 && (e[^1] == ')' || (IsPostfix(e[^1]) && !TimeEngine.IsUnit(e[^1])) || IsConstant(e[^1]));
 
-    /// <summary>Start index of the trailing run of digits/dots, or -1.</summary>
+    /// <summary>Start index of the trailing number (digits, dots and clock-notation colons), or -1.</summary>
     public static int CurrentNumberStart(string e)
     {
         int i = e.Length;
-        while (i > 0 && IsDigitOrDot(e[i - 1])) i--;
+        while (i > 0 && IsNumberChar(e[i - 1])) i--;
         return i == e.Length ? -1 : i;
     }
 
@@ -63,9 +71,9 @@ public static class ExpressionEditor
             i = j;
             while (i > 0 && IsLetter(e[i - 1])) i--; // function name, e.g. sin(…)
         }
-        else if (IsDigitOrDot(c))
+        else if (IsNumberChar(c))
         {
-            while (i > 0 && IsDigitOrDot(e[i - 1])) i--;
+            while (i > 0 && IsNumberChar(e[i - 1])) i--;
         }
         else if (IsConstant(c))
         {
@@ -95,7 +103,7 @@ public static class ExpressionEditor
     private static bool IsPlainNumber(string s)
     {
         if (s.Length == 0) return false;
-        foreach (char c in s) if (!IsDigitOrDot(c)) return false;
+        foreach (char c in s) if (!IsNumberChar(c)) return false;
         return true;
     }
 
@@ -138,7 +146,7 @@ public static class ExpressionEditor
         if (ns >= 0)
         {
             string token = e[ns..];
-            if (token.Contains('.')) return e;
+            if (token.Contains('.') || token.Contains(TimeEngine.Colon)) return e;
             var value = System.Numerics.BigInteger.Parse(token, CultureInfo.InvariantCulture) * @base + digit;
             if (value > ProgrammerEngine.Mask(bits)) return e;
             return e[..ns] + value.ToString(CultureInfo.InvariantCulture);
@@ -150,7 +158,7 @@ public static class ExpressionEditor
     public static string BackspaceInBase(string e, int @base)
     {
         int ns = CurrentNumberStart(e);
-        if (ns < 0 || e[ns..].Contains('.')) return Backspace(e);
+        if (ns < 0 || e[ns..].Contains('.') || e[ns..].Contains(TimeEngine.Colon)) return Backspace(e);
         var value = System.Numerics.BigInteger.Parse(e[ns..], CultureInfo.InvariantCulture);
         if (value < @base) return e[..ns];
         return e[..ns] + (value / @base).ToString(CultureInfo.InvariantCulture);
@@ -163,6 +171,37 @@ public static class ExpressionEditor
         if (ns >= 0) return e[ns..].Contains('.') ? e : e + '.';
         return e + "0.";
     }
+
+    /// <summary>":" in clock notation: 1:30 is 1 hour 30 minutes, 1:30:15 adds seconds. At most two per time.</summary>
+    public static string AppendColon(string e)
+    {
+        if (EndsWithClosedOperand(e)) return e;
+        int ns = CurrentNumberStart(e);
+        if (ns < 0) return e.Length > 0 && TimeEngine.IsUnit(e[^1]) ? e : e + "0:";
+        string num = e[ns..];
+        int colons = 0;
+        foreach (char c in num) if (c == TimeEngine.Colon) colons++;
+        if (num.Contains('.') || num.EndsWith(TimeEngine.Colon) || colons >= 2) return e;
+        return e + TimeEngine.Colon;
+    }
+
+    /// <summary>Puts a time unit (ʰ ᵐ ˢ ₘ) after the current number or group; pressing another unit replaces it.</summary>
+    public static string AppendUnit(string e, char unit)
+    {
+        if (e.Length == 0) return e;
+        char last = e[^1];
+        if (TimeEngine.IsUnit(last)) return e[..^1] + unit;
+        int ns = CurrentNumberStart(e);
+        if (ns >= 0)
+        {
+            string num = e[ns..];
+            return num.Contains(TimeEngine.Colon) || num == "." ? e : e + unit;
+        }
+        return last == ')' ? e + unit : e;
+    }
+
+    /// <summary>The graphing variable x. Directly after a number it multiplies: 2x.</summary>
+    public static string AppendVariable(string e) => e + CalcEngine.VarX;
 
     public static string AppendOperator(string e, char op)
     {
@@ -297,9 +336,11 @@ public static class ExpressionEditor
     }
 
     /// <summary>Inserts a value as an operand (memory recall, another screen's result, the total…).</summary>
-    public static string InsertValue(string e, decimal value)
+    public static string InsertValue(string e, decimal value) => InsertToken(e, NumberFormatter.ToPlain(value));
+
+    /// <summary>Inserts a number token (plain, or a clock-notation time such as "1:30:00") as an operand.</summary>
+    public static string InsertToken(string e, string t)
     {
-        string t = NumberFormatter.ToPlain(value);
         bool negative = t.StartsWith('−');
         if (e.Length == 0) return t;
         if (EndsWithOperand(e))

@@ -43,7 +43,7 @@ public sealed class HelpWindow : Window
         }),
         ("Modes", new[]
         {
-            ("Alt+1 … Alt+4", "Standard, Scientific, Programmer, Date calculation (also at the top of the ☰ menu)"),
+            ("Alt+1 … Alt+6", "Standard, Scientific, Programmer, Date calculation, Time calculation, Graphing (also at the top of the ☰ menu)"),
         }),
         ("Scientific mode", new[]
         {
@@ -67,6 +67,23 @@ public sealed class HelpWindow : Window
             ("Date difference", "Years, months, weeks and days between two dates, plus the total number of days"),
             ("Use N days", "Puts the number of days into the active screen to keep calculating with it"),
             ("Add or subtract", "Adds years, months and days to a date, or subtracts them"),
+        }),
+        ("Time calculation", new[]
+        {
+            (":", "Clock notation: 1:30 is 1 hour 30 minutes, 1:30:15.5 adds seconds and milliseconds"),
+            ("H   M   S", "Hours, minutes, seconds after a number (1 h 30 min). The ms key adds milliseconds"),
+            ("N", "Now: inserts the current time of day"),
+            ("HRS MIN SEC MS", "The active screen's time in each unit. Click one to make plain numbers count in that unit"),
+            ("1:30 × 2   1:30 ÷ 0:15", "Times can be multiplied and divided; a time divided by a time is a plain number"),
+        }),
+        ("Graphing", new[]
+        {
+            ("X", "Types the variable x. A screen with x is a function, drawn in its stripe color"),
+            ("=", "Finishes the function and opens the next screen for another one"),
+            ("Drag   Wheel", "Move the graph / zoom in and out at the pointer"),
+            ("Double-click", "Reset the graph view"),
+            ("Hover", "Trace: shows the value of every function at that x"),
+            ("RAD", "Click to cycle the angle unit used by the graph"),
         }),
         ("Memory", new[]
         {

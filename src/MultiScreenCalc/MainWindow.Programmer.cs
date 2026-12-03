@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -67,7 +67,7 @@ public partial class MainWindow
             content.Width = double.NaN;
             content.HorizontalAlignment = HorizontalAlignment.Stretch;
             // KeyMem centers its content; stretch it to the button's width instead.
-            row.Loaded += (_, _) => { if (row.Template.FindName("Cp", row) is ContentPresenter cp) { cp.HorizontalAlignment = HorizontalAlignment.Stretch; cp.Margin = new Thickness(6, 0, 6, 0); } };
+            row.Loaded += (_, _) => { row.ApplyTemplate(); if (row.Template.FindName("Cp", row) is ContentPresenter cp) { cp.HorizontalAlignment = HorizontalAlignment.Stretch; cp.Margin = new Thickness(6, 0, 6, 0); } };
             _baseRows[@base] = (row, bar, label);
             _progButtons[(string)row.Tag] = row;
             Place(g, row, i, 0, 5);

@@ -94,6 +94,26 @@ public sealed class ScreenViewModel : ObservableObject
     public decimal? Value { get; private set; } = 0m;
     /// <summary>Floating-point result for answers too large for exact decimal (e.g. 30!), otherwise null.</summary>
     public double? WideValue { get; private set; }
+    /// <summary>The value is a time in seconds (time calculations).</summary>
+    public bool IsDuration { get; private set; }
+    /// <summary>The screen holds a function of x to graph rather than a calculation.</summary>
+    public bool IsFunction { get; private set; }
+    /// <summary>Line color on the graph (function screens only).</summary>
+    public Color? GraphColor { get; private set; }
+    public Brush? GraphBrush { get; private set; }
+    /// <summary>Shows a stripe in the graph color (function screens in Graphing mode).</summary>
+    public bool ShowGraphStripe { get; private set; }
+
+    internal void SetGraphColor(Color? color, bool showStripe)
+    {
+        if (GraphColor == color && ShowGraphStripe == showStripe) return;
+        GraphColor = color;
+        GraphBrush = color is Color c ? ColorUtil.Brush(c) : null;
+        ShowGraphStripe = showStripe && color != null;
+        OnPropertyChanged(nameof(GraphColor));
+        OnPropertyChanged(nameof(GraphBrush));
+        OnPropertyChanged(nameof(ShowGraphStripe));
+    }
 
     public Brush BackgroundBrush { get; private set; } = Brushes.Gray;
     public Brush BorderBrush { get; private set; } = Brushes.Transparent;
@@ -115,30 +135,48 @@ public sealed class ScreenViewModel : ObservableObject
     public void Recalc()
     {
         string prepared = CalcEngine.PrepareForEval(Expression);
-        var r = CalcEngine.Evaluate(prepared);
         WideValue = null;
-        if (!r.Ok)
+        IsDuration = false;
+        IsFunction = CalcEngine.IsFunction(Expression);
+        if (IsFunction)
         {
+            // y = f(x): shown as the function itself; it's drawn on the graph rather than calculated.
             Value = null;
-            HasError = true;
-            ResultText = r.Error ?? "Error";
-        }
-        else if (r.Exact is decimal v)
-        {
-            Value = v;
-            HasError = false;
-            ResultText = _owner.Format(v);
+            string? problem = CalcEngine.CheckFunction(prepared, _owner.GraphAngle);
+            HasError = problem != null;
+            ResultText = _owner.FormatExpr(Expression);
+            ExpressionText = problem ?? "y =";
         }
         else
         {
-            Value = null;
-            WideValue = r.Approx;
-            HasError = false;
-            ResultText = _owner.FormatWide(r.Approx);
+            var r = CalcEngine.Evaluate(prepared);
+            if (!r.Ok)
+            {
+                Value = null;
+                HasError = true;
+                ResultText = r.Error ?? "Error";
+            }
+            else if (r.Exact is decimal v)
+            {
+                Value = v;
+                HasError = false;
+                IsDuration = r.Duration;
+                // In Time mode a time divided by a time is a plain number (1:30 ÷ 0:15 = 6).
+                ResultText = _owner.IsTime && !r.Duration ? _owner.FormatNumber(v) : _owner.Format(v);
+            }
+            else
+            {
+                Value = null;
+                WideValue = r.Approx;
+                HasError = false;
+                ResultText = _owner.FormatWide(r.Approx);
+            }
+            ExpressionText = Expression.Length == 0 ? "" : _owner.FormatExpr(Expression) + (JustEvaluated ? " =" : "");
         }
-        ExpressionText = Expression.Length == 0 ? "" : _owner.FormatExpr(Expression) + (JustEvaluated ? " =" : "");
         OnPropertyChanged(nameof(Value));
         OnPropertyChanged(nameof(WideValue));
+        OnPropertyChanged(nameof(IsDuration));
+        OnPropertyChanged(nameof(IsFunction));
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(ResultText));
         OnPropertyChanged(nameof(ExpressionText));

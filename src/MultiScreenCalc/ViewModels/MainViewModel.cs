@@ -45,8 +45,11 @@ public sealed class MainViewModel : ObservableObject
     public MainViewModel(AppSettings settings)
     {
         Settings = settings;
-        CalcEngine.Angle = ParseAngle(settings.AngleMode);
+        CalcEngine.Angle = ParseAngle(settings.Mode == "Graphing" ? settings.GraphAngle : settings.AngleMode);
         CalcEngine.Programmer = settings.Mode == "Programmer";
+        CalcEngine.Time = settings.Mode == "Time";
+        if (settings.TimeUnit is not ("Hours" or "Minutes" or "Seconds" or "Milliseconds")) settings.TimeUnit = "Minutes";
+        CalcEngine.TimeUnitSeconds = TimeEngine.UnitSeconds(settings.TimeUnit);
         CalcEngine.WordBits = settings.WordBits is 8 or 16 or 32 or 64 ? settings.WordBits : 64;
         CalcEngine.Shift = ParseShift(settings.ShiftKind);
         if (settings.ProgrammerBase is not (2 or 8 or 10 or 16)) settings.ProgrammerBase = 10;
@@ -61,6 +64,8 @@ public sealed class MainViewModel : ObservableObject
     public event Action? SettingsChanged;
     public event Action? ActiveChanged;
     public event Action<string>? ToastRequested;
+    /// <summary>Raised when the functions to graph (or their colors) may have changed.</summary>
+    public event Action? GraphChanged;
 
     public ObservableCollection<ScreenViewModel> Screens { get; } = new();
     public AppSettings Settings { get; }
@@ -156,6 +161,95 @@ public sealed class MainViewModel : ObservableObject
         if (_loading || s != _active) return;
         RefreshTape();
         RefreshProgrammerPanel();
+        RefreshTimePanel();
+    }
+
+    /// <summary>The Dec chip: decimal places don't apply to Programmer mode or to times.</summary>
+    public bool ShowDecimals => !IsProgrammer && !IsTime;
+
+    // ---------- Time mode ----------
+
+    public bool IsTime => Settings.Mode == "Time";
+    /// <summary>"Hours", "Minutes", "Seconds" or "Milliseconds": the unit plain numbers are typed in.</summary>
+    public string TimeUnit => Settings.TimeUnit;
+    public string HoursText { get; private set; } = "0";
+    public string MinutesText { get; private set; } = "0";
+    public string SecondsText { get; private set; } = "0";
+    public string MillisecondsText { get; private set; } = "0";
+
+    /// <summary>Shows the active screen's time as a total number of hours, minutes, seconds and milliseconds.</summary>
+    private void RefreshTimePanel()
+    {
+        if (_active == null || !IsTime) return;
+        string F(decimal x) => NumberFormatter.FormatResult(Math.Round(x, 6, MidpointRounding.AwayFromZero), -1, Settings.UseGrouping);
+        if (_active.Value is decimal v && _active.IsDuration)
+        {
+            try
+            {
+                HoursText = F(v / 3600m);
+                MinutesText = F(v / 60m);
+                SecondsText = F(v);
+                MillisecondsText = F(v * 1000m);
+            }
+            catch (OverflowException) { HoursText = MinutesText = SecondsText = MillisecondsText = "—"; }
+        }
+        else HoursText = MinutesText = SecondsText = MillisecondsText = "—";
+        OnPropertyChanged(nameof(HoursText));
+        OnPropertyChanged(nameof(MinutesText));
+        OnPropertyChanged(nameof(SecondsText));
+        OnPropertyChanged(nameof(MillisecondsText));
+    }
+
+    /// <summary>Plain numbers in Time mode are in this unit; recalculates every screen.</summary>
+    public void SetTimeUnit(string unit)
+    {
+        if (unit is not ("Hours" or "Minutes" or "Seconds" or "Milliseconds") || Settings.TimeUnit == unit) return;
+        Settings.TimeUnit = unit;
+        CalcEngine.TimeUnitSeconds = TimeEngine.UnitSeconds(unit);
+        OnPropertyChanged(nameof(TimeUnit));
+        RefreshAll();
+    }
+
+    // ---------- Graphing mode ----------
+
+    public bool IsGraphing => Settings.Mode == "Graphing";
+    public AngleMode GraphAngle => ParseAngle(Settings.GraphAngle);
+
+    private static readonly Color[] GraphPalette =
+    {
+        Color.FromRgb(0x4C, 0xC2, 0xFF), Color.FromRgb(0xFF, 0x9F, 0x43), Color.FromRgb(0x6B, 0xD9, 0x68), Color.FromRgb(0xFF, 0x6F, 0xA8),
+        Color.FromRgb(0xB7, 0x94, 0xFF), Color.FromRgb(0xFF, 0xD8, 0x4D), Color.FromRgb(0x4D, 0xE0, 0xC8), Color.FromRgb(0xFF, 0x6B, 0x6B),
+    };
+
+    /// <summary>
+    /// Gives each function screen its graph color: the screen's own color if it has one (lightened if it's too dark to
+    /// see on the graph), otherwise the next color from the palette.
+    /// </summary>
+    private void RefreshFunctionColors()
+    {
+        int i = 0;
+        foreach (var s in Screens)
+        {
+            if (!s.IsFunction)
+            {
+                s.SetGraphColor(null, false);
+                continue;
+            }
+            Color c = ColorUtil.TryParse(s.ColorHex, out var custom)
+                ? (ColorUtil.IsLight(custom) ? custom : ColorUtil.Mix(custom, Colors.White, 0.35))
+                : GraphPalette[i % GraphPalette.Length];
+            i++;
+            s.SetGraphColor(c, IsGraphing);
+        }
+        GraphChanged?.Invoke();
+    }
+
+    /// <summary>RAD → DEG → GRAD for graphing (separate from the scientific keypad's setting).</summary>
+    public void SetGraphAngle(AngleMode mode)
+    {
+        Settings.GraphAngle = mode.ToString();
+        if (IsGraphing) CalcEngine.Angle = mode;
+        RefreshAll();
     }
 
     // ---------- Programmer mode ----------
@@ -280,9 +374,21 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>F-E (e-notation) only applies on the scientific keypad, like the Windows Calculator.</summary>
     private bool UseENotation => Settings.ScientificNotation && Settings.Mode == "Scientific";
 
+    /// <summary>Formats a value for the current mode: a base in Programmer mode, h:mm:ss in Time mode.</summary>
     public string Format(decimal v) => IsProgrammer
         ? ProgrammerEngine.Format(new System.Numerics.BigInteger(Math.Truncate(v)), Settings.ProgrammerBase, CalcEngine.WordBits, Settings.UseGrouping)
-        : NumberFormatter.FormatResult(v, Settings.DecimalPlaces, Settings.UseGrouping, UseENotation);
+        : IsTime ? TimeEngine.FormatDuration(v, Settings.UseGrouping) : FormatNumber(v);
+
+    /// <summary>
+    /// Formats a plain number (e.g. a time divided by a time in Time mode, where the decimals chip is hidden and
+    /// plain numbers show as many decimals as they need).
+    /// </summary>
+    public string FormatNumber(decimal v) =>
+        NumberFormatter.FormatResult(v, IsTime ? -1 : Settings.DecimalPlaces, Settings.UseGrouping, UseENotation);
+
+    /// <summary>Formats a past result; in Time mode results that aren't times stay plain numbers.</summary>
+    public string FormatStored(string expression, decimal v) =>
+        IsTime && !CalcEngine.Evaluate(expression).Duration ? FormatNumber(v) : Format(v);
 
     /// <summary>Formats a result too large for exact decimal (always e-notation).</summary>
     public string FormatWide(double v) => NumberFormatter.FormatScientific(v, Settings.DecimalPlaces);
@@ -358,6 +464,17 @@ public sealed class MainViewModel : ObservableObject
             case "pow2": Apply(s, e => ExpressionEditor.PowerOf(e, "2"), EditMode.ContinueWrap); break;
             case "powe": Apply(s, e => ExpressionEditor.PowerOf(e, CalcEngine.Euler.ToString()), EditMode.ContinueWrap); break;
             case "rand": InsertValue(s, Math.Round((decimal)Random.Shared.NextDouble(), 12)); break;
+
+            // ----- time keys -----
+            case ":": Apply(s, ExpressionEditor.AppendColon, EditMode.New); break;
+            case "uh": Apply(s, e => ExpressionEditor.AppendUnit(e, TimeEngine.Hours), EditMode.New); break;
+            case "umin": Apply(s, e => ExpressionEditor.AppendUnit(e, TimeEngine.Minutes), EditMode.New); break;
+            case "us": Apply(s, e => ExpressionEditor.AppendUnit(e, TimeEngine.Seconds), EditMode.New); break;
+            case "ums": Apply(s, e => ExpressionEditor.AppendUnit(e, TimeEngine.Millis), EditMode.New); break;
+            case "now": Apply(s, e => ExpressionEditor.InsertToken(e, TimeEngine.NowLiteral(DateTime.Now)), EditMode.New); break;
+
+            // ----- graphing -----
+            case "varx": Apply(s, ExpressionEditor.AppendVariable, EditMode.New); break;
             default:
                 if (CalcEngine.Functions.Contains(key))
                     Apply(s, e => ExpressionEditor.InsertFunction(e, key), EditMode.ContinueWrap);
@@ -456,6 +573,21 @@ public sealed class MainViewModel : ObservableObject
         if (s.JustEvaluated) return;
         string prepared = CalcEngine.PrepareForEval(s.Expression);
         if (prepared.Length == 0) return;
+        if (CalcEngine.IsFunction(prepared))
+        {
+            // A function of x: "=" finishes it (it stays on the graph) and moves on, like a calculation.
+            if (CalcEngine.CheckFunction(prepared, GraphAngle) is { } problem)
+            {
+                Toast($"Can't graph this yet: {problem}");
+                return;
+            }
+            PushUndo();
+            s.SetExpression(prepared, true);
+            OpenNextScreenAfter(s);
+            if (!IsGraphing) Toast("Switch to Graphing mode (Alt+6) to see this function");
+            NotifyChanged();
+            return;
+        }
         PushUndo();
         var result = CalcEngine.Evaluate(prepared);
         s.SetExpression(prepared, true);
@@ -469,15 +601,19 @@ public sealed class MainViewModel : ObservableObject
                 Time = DateTime.Now,
             });
             while (s.History.Count > MaxHistory) s.History.RemoveAt(0);
-            if (Settings.NewScreenOnEquals && s == Screens[^1] && Screens.Count < MaxScreens)
-            {
-                var n = CreateScreen(NextDefaultName());
-                Screens.Add(n);
-                SetActive(n);
-                RecalcTotal();
-            }
+            OpenNextScreenAfter(s);
         }
         NotifyChanged();
+    }
+
+    /// <summary>"=" on the last screen opens a fresh one (unless turned off).</summary>
+    private void OpenNextScreenAfter(ScreenViewModel s)
+    {
+        if (!Settings.NewScreenOnEquals || s != Screens[^1] || Screens.Count >= MaxScreens) return;
+        var n = CreateScreen(NextDefaultName());
+        Screens.Add(n);
+        SetActive(n);
+        RecalcTotal();
     }
 
     // ---------- Memory ----------
@@ -522,11 +658,15 @@ public sealed class MainViewModel : ObservableObject
 
     // ---------- Values between screens ----------
 
-    public void InsertValue(ScreenViewModel target, decimal value)
+    /// <summary>
+    /// Inserts a value as an operand. In Time mode values are times in seconds and go in as clock notation
+    /// (1:30:00) unless <paramref name="asTime"/> says otherwise.
+    /// </summary>
+    public void InsertValue(ScreenViewModel target, decimal value, bool? asTime = null)
     {
         if (IsProgrammer) value = Math.Truncate(value); // whole numbers only
         string basis = target.JustEvaluated ? "" : target.Expression;
-        string next = ExpressionEditor.InsertValue(basis, value);
+        string next = ExpressionEditor.InsertToken(basis, asTime ?? IsTime ? TimeEngine.ToLiteral(value) : NumberFormatter.ToPlain(value));
         if (next.Length > MaxExpressionLength)
         {
             Toast("That calculation is getting too long for one screen.");
@@ -545,8 +685,8 @@ public sealed class MainViewModel : ObservableObject
             Toast($"“{source.Name}” doesn't have a valid result.");
             return;
         }
-        InsertValue(Active, v);
-        Toast($"Inserted {Format(v)} from “{source.Name}”");
+        InsertValue(Active, v, IsTime && source.IsDuration);
+        Toast($"Inserted {source.ResultText} from “{source.Name}”");
     }
 
     public void InsertTotal()
@@ -594,6 +734,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(Active));
         RefreshTape();
         RefreshProgrammerPanel();
+        RefreshTimePanel();
         ActiveChanged?.Invoke();
     }
 
@@ -701,6 +842,7 @@ public sealed class MainViewModel : ObservableObject
         if (newIndex == idx) return;
         PushUndo();
         Screens.Move(idx, newIndex);
+        RefreshFunctionColors();
         NotifyChanged();
         ActiveChanged?.Invoke();
     }
@@ -721,6 +863,7 @@ public sealed class MainViewModel : ObservableObject
         if (normalized == s.ColorHex) return;
         PushUndo();
         s.ColorHex = normalized;
+        RefreshFunctionColors();
         NotifyChanged();
     }
 
@@ -749,6 +892,7 @@ public sealed class MainViewModel : ObservableObject
         s.ColorHex = null;
         s.DigitsColor = null;
         s.NameColor = null;
+        RefreshFunctionColors();
         NotifyChanged();
     }
 
@@ -806,6 +950,7 @@ public sealed class MainViewModel : ObservableObject
         foreach (var s in Screens)
         {
             if (!s.IncludeInTotal) continue;
+            if (IsTime && !s.IsDuration) continue; // Σ adds up times; a plain number (1:30 ÷ 0:15 = 6) isn't one
             if (s.Value is decimal v)
             {
                 wideSum += (double)v;
@@ -830,6 +975,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(TotalValue));
         OnPropertyChanged(nameof(TotalText));
         OnPropertyChanged(nameof(TotalTooltip));
+        RefreshFunctionColors();
     }
 
     // ---------- Settings ----------
@@ -874,13 +1020,18 @@ public sealed class MainViewModel : ObservableObject
         RefreshAll();
     }
 
-    /// <summary>"Standard" or "Scientific" keypad (affects whether F-E applies).</summary>
+    /// <summary>Standard, Scientific, Programmer, Date, Time or Graphing: changes how screens are calculated and shown.</summary>
     public void SetMode(string mode)
     {
         if (Settings.Mode == mode) return;
         Settings.Mode = mode;
         CalcEngine.Programmer = mode == "Programmer";
+        CalcEngine.Time = mode == "Time";
+        CalcEngine.Angle = ParseAngle(mode == "Graphing" ? Settings.GraphAngle : Settings.AngleMode);
         OnPropertyChanged(nameof(IsProgrammer));
+        OnPropertyChanged(nameof(IsTime));
+        OnPropertyChanged(nameof(IsGraphing));
+        OnPropertyChanged(nameof(ShowDecimals));
         RefreshAll();
     }
 
@@ -892,6 +1043,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(DecimalsText));
         RefreshTape();
         RefreshProgrammerPanel();
+        RefreshTimePanel();
         SettingsChanged?.Invoke();
     }
 

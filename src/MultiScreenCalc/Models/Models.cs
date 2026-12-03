@@ -75,8 +75,16 @@ public sealed class AppSettings
     public bool KeyGrowAnimate { get; set; } = true;
     /// <summary>Look for a newer release on GitHub when the app starts.</summary>
     public bool CheckForUpdates { get; set; } = true;
-    /// <summary>"Standard", "Scientific", "Programmer" or "Date".</summary>
+    /// <summary>"Standard", "Scientific", "Programmer", "Date", "Time" or "Graphing".</summary>
     public string Mode { get; set; } = "Standard";
+    /// <summary>Time mode: the unit plain numbers are typed in ("Hours", "Minutes", "Seconds" or "Milliseconds").</summary>
+    public string TimeUnit { get; set; } = "Minutes";
+    /// <summary>Graphing mode: angle unit for trigonometry ("Rad", "Deg" or "Grad").</summary>
+    public string GraphAngle { get; set; } = "Rad";
+    /// <summary>Width of the graph panel beside the calculator.</summary>
+    public double GraphWidth { get; set; } = 440;
+    /// <summary>The tape was open when Graphing mode hid it; it comes back when leaving Graphing mode.</summary>
+    public bool TapeHiddenByGraph { get; set; }
     /// <summary>Programmer mode input/display base: 16, 10, 8 or 2.</summary>
     public int ProgrammerBase { get; set; } = 10;
     /// <summary>Programmer mode word size in bits: 64, 32, 16 or 8.</summary>

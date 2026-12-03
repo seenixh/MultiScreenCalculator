@@ -21,7 +21,8 @@ public enum AngleMode
 /// The result of evaluating an expression. <see cref="Exact"/> is set for normal (decimal) results; results too
 /// large or small for decimal fall back to floating point and only have <see cref="Approx"/>.
 /// </summary>
-public readonly record struct CalcResult(decimal? Exact, double Approx, string? Error)
+/// <para><see cref="Duration"/>: the value is a time in seconds (time calculations).</para>
+public readonly record struct CalcResult(decimal? Exact, double Approx, string? Error, bool Duration = false)
 {
     public bool Ok => Error == null;
     public bool IsWide => Error == null && Exact == null;
@@ -55,6 +56,8 @@ public static class CalcEngine
     public const char LogBase = 'ℓ';
     public const char Pi = 'π';
     public const char Euler = 'ℯ';
+    /// <summary>The variable x in a function to graph (shown as "x").</summary>
+    public const char VarX = 'ｘ';
 
     /// <summary>Angle unit for trigonometry (set from the app's settings).</summary>
     public static AngleMode Angle { get; set; } = AngleMode.Deg;
@@ -63,6 +66,10 @@ public static class CalcEngine
     public static bool Programmer { get; set; }
     public static int WordBits { get; set; } = 64;
     public static ShiftKind Shift { get; set; } = ShiftKind.Arithmetic;
+
+    /// <summary>Time mode: plain numbers are times in this many seconds per unit, and results are durations.</summary>
+    public static bool Time { get; set; }
+    public static decimal TimeUnitSeconds { get; set; } = 60m;
 
     public static readonly HashSet<string> Functions = new(StringComparer.Ordinal)
     {
@@ -84,6 +91,7 @@ public static class CalcEngine
         if (string.IsNullOrEmpty(expr)) return "";
         string s = expr;
         while (s.Length > 0 && (TrailingIncomplete.IndexOf(s[^1]) >= 0 || IsLetter(s[^1]))) s = s[..^1];
+        if (s.EndsWith(TimeEngine.Colon)) s += "00"; // "1:" reads as 1:00 while typing
         int depth = 0;
         foreach (char c in s)
         {
@@ -96,9 +104,68 @@ public static class CalcEngine
 
     public static CalcResult Evaluate(string expr, AngleMode? angle = null)
     {
-        if (string.IsNullOrEmpty(expr)) return new(0m, 0, null);
+        if (string.IsNullOrEmpty(expr)) return new(0m, 0, null, Time);
         if (Programmer || ProgrammerEngine.UsesProgrammerSyntax(expr)) return EvaluateProgrammer(expr, angle);
+        if (Time || TimeEngine.UsesTimeSyntax(expr)) return EvaluateTime(expr, angle);
         return EvaluateNormal(expr, angle);
+    }
+
+    /// <summary>
+    /// Time calculations: clock-notation times and units go through <see cref="TimeEngine"/>. In Time mode a
+    /// calculation with only plain numbers is a time in the input unit (90 with minutes selected is 1:30:00).
+    /// </summary>
+    private static CalcResult EvaluateTime(string expr, AngleMode? angle)
+    {
+        if (!TimeEngine.UsesTimeSyntax(expr))
+        {
+            var r = EvaluateNormal(expr, angle);
+            if (!r.Ok) return r;
+            try
+            {
+                return r.Exact is decimal d
+                    ? new(d * TimeUnitSeconds, (double)(d * TimeUnitSeconds), null, true)
+                    : new(null, r.Approx * (double)TimeUnitSeconds, null, true);
+            }
+            catch (OverflowException) { return new(null, 0, "Overflow"); }
+        }
+        try
+        {
+            var (value, duration) = TimeEngine.Evaluate(expr, TimeUnitSeconds);
+            return new(value, (double)value, null, duration);
+        }
+        catch (DivideByZeroException) { return new(null, 0, "Cannot divide by zero"); }
+        catch (CalcException ex) { return new(null, 0, ex.Message); }
+        catch (OverflowException) { return new(null, 0, "Overflow"); }
+    }
+
+    /// <summary>True if the expression is a function of x to graph.</summary>
+    public static bool IsFunction(string expr) => expr.IndexOf(VarX) >= 0;
+
+    /// <summary>
+    /// Checks that a function of x can be graphed; returns null if it can, or the reason it can't.
+    /// Values outside the function's domain (√x for x &lt; 0) are fine; they just aren't drawn.
+    /// </summary>
+    public static string? CheckFunction(string expr, AngleMode angle)
+    {
+        if (expr.Length == 0) return "Incomplete expression";
+        if (ProgrammerEngine.UsesProgrammerSyntax(expr) || TimeEngine.UsesTimeSyntax(expr)) return "Can't graph this";
+        try
+        {
+            new Parser<double>(expr, angle, 0.5, lenient: true).Run();
+            return null;
+        }
+        catch (CalcException ex) { return ex.Message; }
+        catch (Exception) { return "Can't graph this"; }
+    }
+
+    /// <summary>
+    /// Evaluates a function of x for graphing. Never throws: points where the function isn't defined (or the
+    /// expression is invalid) give NaN, so they are simply left out of the graph.
+    /// </summary>
+    public static double EvaluateAt(string expr, double x, AngleMode angle)
+    {
+        try { return new Parser<double>(expr, angle, x, lenient: true).Run(); }
+        catch (Exception) { return double.NaN; }
     }
 
     /// <summary>
@@ -116,7 +183,7 @@ public static class CalcEngine
             }
             else
             {
-                var r = EvaluateNormal(expr, angle);
+                var r = TimeEngine.UsesTimeSyntax(expr) ? EvaluateTime(expr, angle) : EvaluateNormal(expr, angle);
                 if (!r.Ok) return r;
                 value = r.Exact is decimal d
                     ? new System.Numerics.BigInteger(Math.Truncate(d))
@@ -193,12 +260,19 @@ public static class CalcEngine
 
         private readonly string _s;
         private readonly AngleMode _angle;
+        private readonly T _x;
+        private readonly bool _hasX;
+        /// <summary>Graphing: values outside a function's domain become NaN instead of errors (only used with double).</summary>
+        private readonly bool _lenient;
         private int _i;
 
-        public Parser(string s, AngleMode angle)
+        public Parser(string s, AngleMode angle, double? x = null, bool lenient = false)
         {
             _s = s;
             _angle = angle;
+            _hasX = x.HasValue;
+            _x = x is double xv ? T.CreateChecked(xv) : T.Zero;
+            _lenient = lenient;
         }
 
         private char Peek => _i < _s.Length ? _s[_i] : '\0';
@@ -210,11 +284,14 @@ public static class CalcEngine
             return v;
         }
 
-        private static T Check(T v)
+        private T Check(T v)
         {
-            if (!T.IsFinite(v)) throw new OverflowException();
+            if (!T.IsFinite(v) && !_lenient) throw new OverflowException();
             return v;
         }
+
+        /// <summary>A value outside the domain (√−1, log 0…): an error, or NaN while graphing.</summary>
+        private T Invalid() => _lenient ? T.CreateChecked(double.NaN) : throw new CalcException("Invalid input");
 
         private T ParseExpression()
         {
@@ -234,7 +311,7 @@ public static class CalcEngine
         {
             char c = Peek;
             return c == Times || c == Divide || c == Mod || c == '(' || c == Root || c == CubeRoot
-                   || c == Pi || c == Euler || IsDigit(c) || c == '.' || IsLetter(c);
+                   || c == Pi || c == Euler || c == VarX || IsDigit(c) || c == '.' || IsLetter(c);
         }
 
         private (T Value, bool Percent) ParseTerm()
@@ -252,7 +329,7 @@ public static class CalcEngine
                 if (op == Times) acc = Check(acc * g);
                 else
                 {
-                    if (T.IsZero(g)) throw new DivideByZeroException();
+                    if (T.IsZero(g) && !_lenient) throw new DivideByZeroException();
                     acc = Check(op == Divide ? acc / g : acc % g);
                 }
             }
@@ -324,6 +401,12 @@ public static class CalcEngine
             }
             if (c == Pi) { _i++; return PiValue; }
             if (c == Euler) { _i++; return EValue; }
+            if (c == VarX)
+            {
+                _i++;
+                if (!_hasX) throw new CalcException("Graph it in Graphing mode");
+                return _x;
+            }
             if (IsLetter(c))
             {
                 int start = _i;
@@ -353,28 +436,29 @@ public static class CalcEngine
 
         private static double D(T v) => double.CreateChecked(v);
 
-        private static T FromDouble(double d)
+        private T FromDouble(double d)
         {
+            if (_lenient) return T.CreateChecked(d); // graphing: NaN and ±∞ are simply not drawn
             if (double.IsNaN(d)) throw new CalcException("Invalid input");
             if (double.IsInfinity(d)) throw new OverflowException();
             return T.CreateChecked(Clean(d));
         }
 
-        private static T SquareRoot(T v)
+        private T SquareRoot(T v)
         {
-            if (T.IsNegative(v)) throw new CalcException("Invalid input");
+            if (T.IsNegative(v)) return Invalid();
             if (typeof(T) == typeof(decimal)) return (T)(object)CalcEngine.Sqrt((decimal)(object)v);
             return FromDouble(Math.Sqrt(D(v)));
         }
 
-        private static T Pow(T x, T y)
+        private T Pow(T x, T y)
         {
             // Whole-number exponents are computed exactly by repeated squaring.
             if (T.IsInteger(y) && T.Abs(y) <= T.CreateChecked(4096))
             {
                 int n = int.CreateChecked(y);
                 if (n == 0) return T.One;
-                if (T.IsZero(x) && n < 0) throw new DivideByZeroException();
+                if (T.IsZero(x) && n < 0) return _lenient ? Invalid() : throw new DivideByZeroException();
                 T result = T.One, b = x;
                 int k = Math.Abs(n);
                 while (k > 0)
@@ -385,35 +469,35 @@ public static class CalcEngine
                 }
                 return n < 0 ? Check(T.One / result) : result;
             }
-            if (T.IsNegative(x)) throw new CalcException("Invalid input");
+            if (T.IsNegative(x)) return Invalid();
             return FromDouble(Math.Pow(D(x), D(y)));
         }
 
         /// <summary>The y-th root of x (odd roots of negative numbers are allowed).</summary>
-        private static T NthRoot(T x, T y)
+        private T NthRoot(T x, T y)
         {
-            if (T.IsZero(y)) throw new CalcException("Invalid input");
+            if (T.IsZero(y)) return Invalid();
             double dx = D(x), dy = D(y);
             if (dx < 0)
             {
                 if (T.IsInteger(y) && T.IsOddInteger(y)) return FromDouble(-Math.Pow(-dx, 1 / dy));
-                throw new CalcException("Invalid input");
+                return Invalid();
             }
             return FromDouble(Math.Pow(dx, 1 / dy));
         }
 
         /// <summary>Logarithm of x to base b.</summary>
-        private static T Log(T x, T b)
+        private T Log(T x, T b)
         {
             double dx = D(x), db = D(b);
-            if (dx <= 0 || db <= 0 || db == 1) throw new CalcException("Invalid input");
+            if (dx <= 0 || db <= 0 || db == 1) return Invalid();
             return FromDouble(Math.Log(dx) / Math.Log(db));
         }
 
-        private static T Fact(T v)
+        private T Fact(T v)
         {
-            if (!T.IsInteger(v) || T.IsNegative(v)) throw new CalcException("Invalid input");
-            if (v > T.CreateChecked(3000)) throw new OverflowException();
+            if (!T.IsInteger(v) || T.IsNegative(v)) return Invalid();
+            if (v > T.CreateChecked(3000)) return _lenient ? Invalid() : throw new OverflowException();
             int n = int.CreateChecked(v);
             T result = T.One;
             for (int i = 2; i <= n; i++) result = Check(result * T.CreateChecked(i));
@@ -429,7 +513,7 @@ public static class CalcEngine
                 case "ceil": return T.Ceiling(x);
                 case "log":
                 case "ln":
-                    if (!T.IsPositive(x) || T.IsZero(x)) throw new CalcException("Invalid input");
+                    if (!T.IsPositive(x) || T.IsZero(x)) return Invalid();
                     return FromDouble(name == "log" ? Math.Log10(D(x)) : Math.Log(D(x)));
             }
             double a = D(x);
@@ -464,9 +548,9 @@ public static class CalcEngine
             return FromDouble(r);
         }
 
-        private static double Reciprocal(double d)
+        private double Reciprocal(double d)
         {
-            if (d == 0) throw new CalcException("Invalid input");
+            if (d == 0) return _lenient ? double.NaN : throw new CalcException("Invalid input");
             return 1 / d;
         }
 
@@ -489,12 +573,12 @@ public static class CalcEngine
                 {
                     0 => new[] { 0, 1, 0, -1 }[k],
                     1 => new[] { 1, 0, -1, 0 }[k],
-                    _ => k % 2 == 0 ? 0 : throw new CalcException("Invalid input"),
+                    _ => k % 2 == 0 ? 0 : _lenient ? double.NaN : throw new CalcException("Invalid input"),
                 };
             }
             double rad = _angle switch { AngleMode.Deg => a * Math.PI / 180, AngleMode.Grad => a * Math.PI / 200, _ => a };
             double r = kind switch { 0 => Math.Sin(rad), 1 => Math.Cos(rad), _ => Math.Tan(rad) };
-            if (kind == 2 && Math.Abs(r) > 1e15) throw new CalcException("Invalid input");
+            if (kind == 2 && Math.Abs(r) > 1e15) return _lenient ? double.NaN : throw new CalcException("Invalid input");
             return r;
         }
     }

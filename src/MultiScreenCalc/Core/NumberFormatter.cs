@@ -73,11 +73,16 @@ public static class NumberFormatter
         while (i < expr.Length)
         {
             char c = expr[i];
-            if (ExpressionEditor.IsDigitOrDot(c))
+            if (ExpressionEditor.IsNumberChar(c))
             {
                 int start = i;
-                while (i < expr.Length && ExpressionEditor.IsDigitOrDot(expr[i])) i++;
+                while (i < expr.Length && ExpressionEditor.IsNumberChar(expr[i])) i++;
                 string num = expr[start..i];
+                if (num.Contains(TimeEngine.Colon))
+                {
+                    sb.Append(num.Replace(".", nfi.NumberDecimalSeparator)); // clock notation, e.g. 1:30:15.5
+                    continue;
+                }
                 if (numberBase != 10 && !num.Contains('.'))
                 {
                     sb.Append(ProgrammerEngine.ToBase(System.Numerics.BigInteger.Parse(num, CultureInfo.InvariantCulture), numberBase));
@@ -96,10 +101,23 @@ public static class NumberFormatter
                 string name = expr[start..i];
                 sb.Append(name == "not" ? "NOT" : FunctionDisplayNames.TryGetValue(name, out var display) ? display : name);
             }
+            else if (TimeEngine.IsUnit(c))
+            {
+                sb.Append(c switch
+                {
+                    TimeEngine.Hours => " h",
+                    TimeEngine.Minutes => " min",
+                    TimeEngine.Seconds => " s",
+                    _ => " ms",
+                });
+                i++;
+                if (i < expr.Length && ExpressionEditor.IsDigitOrDot(expr[i])) sb.Append(' '); // 1 h 30 min
+            }
             else
             {
                 sb.Append(c switch
                 {
+                    CalcEngine.VarX => "x",
                     CalcEngine.Euler => "e",
                     CalcEngine.YRoot => " yroot ",
                     CalcEngine.Mod => " mod ",

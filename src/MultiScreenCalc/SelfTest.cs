@@ -423,6 +423,119 @@ internal static class SelfTest
             Check("date subtract", DateCalc.Add(new DateTime(2026, 3, 1), 1, 0, 1, true)?.ToString("yyyy-MM-dd"), "2025-02-28");
             Check("date out of range", DateCalc.Add(new DateTime(9999, 12, 1), 1, 0, 0, false), null);
 
+            // ---- Time calculation ----
+            static string T(string e, decimal unit = 60m)
+            {
+                try
+                {
+                    var (v, dur) = TimeEngine.Evaluate(e, unit);
+                    return v.ToString("0.######", CultureInfo.InvariantCulture) + (dur ? " s" : "");
+                }
+                catch (CalcException ex) { return "ERR:" + ex.Message; }
+                catch (DivideByZeroException) { return "ERR:div0"; }
+            }
+            Check("time add clocks", T("1:30+0:45:30"), "8130 s");
+            Check("time plain in unit", T("1:30+15"), "6300 s");
+            Check("time plain in hours", T("1:30+1", 3600m), "9000 s");
+            Check("time times", T("1:30×2"), "10800 s");
+            Check("time ratio", T("1:30÷0:15"), "6");
+            Check("time divide", T("1:30÷4"), "1350 s");
+            Check("time percent", T("1:30+10%"), "5940 s");
+            Check("time units", T("1ʰ30ᵐ15ˢ250ₘ"), "5415.25 s");
+            Check("time unit continuation", T("1ʰ30"), "5400 s");
+            Check("time unit continuation 2", T("1ʰ30ᵐ15ˢ250"), "5415.25 s");
+            Check("time unit group", T("(1+2)ʰ"), "10800 s");
+            Check("time negative", T("0:15−1:00"), "-2700 s");
+            Check("time mod", T("1:40⨸0:30"), "600 s");
+            Check("time two times", T("1:30×1:30"), "ERR:Can't multiply two times");
+            Check("time by a time", T("2÷1:30"), "ERR:Can't divide by a time");
+            Check("time div zero", T("1:30÷0"), "ERR:div0");
+            Check("time not available", T("√1:30"), "ERR:Not available for times");
+            Check("time literal minutes", TimeEngine.ParseLiteral(":30"), 1800m);
+            Check("time literal fraction", TimeEngine.ParseLiteral("0:00:01.5"), 1.5m);
+            Check("time literal bad", T("1:2:3:4"), "ERR:Invalid time");
+            Check("fmt duration", TimeEngine.FormatDuration(8130.25m, false), "2:15:30.250");
+            Check("fmt duration whole", TimeEngine.FormatDuration(5400m, false), "1:30:00");
+            Check("fmt duration negative", TimeEngine.FormatDuration(-90m, false), "−0:01:30");
+            Check("fmt duration grouping", TimeEngine.FormatDuration(36_000_000m, true), "10,000:00:00");
+            Check("fmt duration rounds ms", TimeEngine.FormatDuration(0.0004m, false), "0:00:00");
+            Check("time to literal", TimeEngine.ToLiteral(8130.25m), "2:15:30.25");
+            Check("time to literal pad", TimeEngine.ToLiteral(65m), "0:01:05");
+            Check("time to literal negative", TimeEngine.ToLiteral(-300m), "−0:05:00");
+            Check("time now literal", TimeEngine.NowLiteral(new DateTime(2026, 1, 1, 14, 5, 9)), "14:05:09");
+            Check("ed colon empty", E.AppendColon(""), "0:");
+            Check("ed colon second", E.AppendColon("1:30"), "1:30:");
+            Check("ed colon third", E.AppendColon("1:30:00"), "1:30:00");
+            Check("ed colon twice", E.AppendColon("1:"), "1:");
+            Check("ed colon after dot", E.AppendColon("1.5"), "1.5");
+            Check("ed unit", E.AppendUnit("1", TimeEngine.Hours), "1ʰ");
+            Check("ed unit replace", E.AppendUnit("1ʰ", TimeEngine.Minutes), "1ᵐ");
+            Check("ed unit after clock", E.AppendUnit("1:30", TimeEngine.Hours), "1:30");
+            Check("ed unit after group", E.AppendUnit("(1+2)", TimeEngine.Hours), "(1+2)ʰ");
+            Check("ed unit then digit", E.AppendDigit("1ʰ", '3'), "1ʰ3");
+            Check("fmt expr units", NumberFormatter.FormatExpression("1ʰ30ᵐ+1234", true), "1 h 30 min+1,234");
+            Check("fmt expr clock", NumberFormatter.FormatExpression("1234:05:30.5", true), "1234:05:30.5");
+            Check("prep trailing colon", CalcEngine.PrepareForEval("1:"), "1:00");
+            Check("std mode times", Eval("1:30×2"), "10800");
+            var timeVm = new MainViewModel(new AppSettings { Mode = "Time", TimeUnit = "Minutes" });
+            foreach (var k in new[] { "9", "0" }) timeVm.Press(k);
+            Check("vm time plain is minutes", timeVm.Active.ResultText, "1:30:00");
+            Check("vm time readouts", $"{timeVm.HoursText}|{timeVm.MinutesText}|{timeVm.SecondsText}|{timeVm.MillisecondsText}", "1.5|90|5,400|5,400,000");
+            timeVm.SetTimeUnit("Hours");
+            Check("vm time unit switch", timeVm.Active.ResultText, "90:00:00");
+            timeVm.SetTimeUnit("Minutes");
+            timeVm.Press("C");
+            foreach (var k in new[] { "1", "uh", "3", "0", "+", "1", "5" }) timeVm.Press(k);
+            Check("vm time unit keys expr", timeVm.Active.ExpressionText, "1 h 30+15");
+            Check("vm time unit keys", timeVm.Active.ResultText, "1:45:00");
+            timeVm.Press("C");
+            foreach (var k in new[] { "1", ":", "3", "0", "÷", "0", ":", "1", "5" }) timeVm.Press(k);
+            Check("vm time ratio", timeVm.Active.ResultText, "6");
+            Check("vm time ratio readouts", timeVm.HoursText, "—");
+            Check("vm time ratio not in total", timeVm.TotalText, "0:00:00");
+            timeVm.Press("C");
+            foreach (var k in new[] { "1", ":", "3", "0", "=" }) timeVm.Press(k);
+            Check("vm time history", timeVm.FormatStored("1:30", 5400m), "1:30:00");
+            Check("vm time total", timeVm.TotalText, "1:30:00");
+            timeVm.SetMode("Standard");
+            Check("vm time expr in standard", timeVm.Screens[0].ResultText, "5,400.00");
+            CalcEngine.Time = false; CalcEngine.TimeUnitSeconds = 60m;
+
+            // ---- Graphing ----
+            const char X = CalcEngine.VarX;
+            Check("graph square", CalcEngine.EvaluateAt($"{X}²", 3, AngleMode.Rad), 9.0);
+            Check("graph implicit", CalcEngine.EvaluateAt($"2{X}+1", 4, AngleMode.Rad), 9.0);
+            Check("graph sin rad", Math.Round(CalcEngine.EvaluateAt($"sin({X})", Math.PI / 2, AngleMode.Rad), 9), 1.0);
+            Check("graph sin deg", Math.Round(CalcEngine.EvaluateAt($"sin({X})", 90, AngleMode.Deg), 9), 1.0);
+            Check("graph sqrt domain", double.IsNaN(CalcEngine.EvaluateAt($"√{X}", -1, AngleMode.Rad)), true);
+            Check("graph div zero", double.IsFinite(CalcEngine.EvaluateAt($"1÷{X}", 0, AngleMode.Rad)), false);
+            Check("graph log domain", double.IsNaN(CalcEngine.EvaluateAt($"ln({X})", -2, AngleMode.Rad)), true);
+            Check("graph check ok", CalcEngine.CheckFunction($"{X}²+2{X}", AngleMode.Rad), null);
+            Check("graph check incomplete", CalcEngine.CheckFunction($"{X}+", AngleMode.Rad) != null, true);
+            Check("graph check time", CalcEngine.CheckFunction($"{X}+1:30", AngleMode.Rad) != null, true);
+            Check("graph x outside graphing", Eval($"{X}+1"), "ERR:Graph it in Graphing mode");
+            Check("ed variable", E.AppendVariable("2"), $"2{X}");
+            Check("fmt expr x", NumberFormatter.FormatExpression($"2{X}²", true), "2x²");
+            Check("graph nice step", MultiScreenCalc.Controls.GraphView.NiceStep(80 / 22.0), 5.0);
+            Check("graph nice step small", MultiScreenCalc.Controls.GraphView.NiceStep(0.13), 0.2);
+            Check("graph nice step exact", MultiScreenCalc.Controls.GraphView.NiceStep(1), 1.0);
+            Check("graph tick", MultiScreenCalc.Controls.GraphView.Tick(0.5, 0.5), "0.5");
+            Check("graph tick whole", MultiScreenCalc.Controls.GraphView.Tick(10, 5), "10");
+            Check("graph value", MultiScreenCalc.Controls.GraphView.Value(-2.5), "−2.5");
+            var gvm = new MainViewModel(new AppSettings { Mode = "Graphing" });
+            foreach (var k in new[] { "2", "varx", "+", "1" }) gvm.Press(k);
+            Check("vm graph function", gvm.Active.IsFunction, true);
+            Check("vm graph label", gvm.Active.ExpressionText, "y =");
+            Check("vm graph shows function", gvm.Active.ResultText, "2x+1");
+            Check("vm graph not in total", gvm.TotalValue, 0m);
+            var fnTape = TapeBuilder.Build(gvm, gvm.Active);
+            Check("vm graph tape", string.Join("|", fnTape.Select(l => l.Text)), "y = 2x+1");
+            gvm.Press("=");
+            Check("vm graph equals keeps function", gvm.Screens[0].Expression, $"2{X}+1");
+            Check("vm graph equals moves on", gvm.Screens.Count, 2);
+            Check("vm graph color", gvm.Screens[0].GraphColor.HasValue, true);
+            CalcEngine.Angle = AngleMode.Deg; CalcEngine.Time = false; CalcEngine.TimeUnitSeconds = 60m;
+
             // ---- Updater: release parsing ----
             Check("ver v-prefix", Releases.ParseVersion("v1.2.3")?.ToString(), "1.2.3");
             Check("ver short", Releases.ParseVersion("1.2")?.ToString(), "1.2.0");

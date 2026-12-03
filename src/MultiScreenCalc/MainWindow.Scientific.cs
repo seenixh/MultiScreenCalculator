@@ -51,6 +51,8 @@ public partial class MainWindow
     {
         "Scientific" => _sciButtons,
         "Programmer" => _progButtons,
+        "Time" => _timeButtons,
+        "Graphing" => _graphButtons,
         _ => _keyButtons,
     };
 
@@ -58,6 +60,8 @@ public partial class MainWindow
     {
         "Scientific" => SciKeypadHeight,
         "Programmer" => ProgKeypadHeight,
+        "Time" => TimeKeypadHeight,
+        "Graphing" => GraphKeypadHeight,
         _ => StdKeypadHeight, // Standard and Date calculation
     };
 
@@ -69,8 +73,12 @@ public partial class MainWindow
     /// </summary>
     private void ApplyMode(string mode, bool adjustWindow)
     {
-        if (mode is not ("Scientific" or "Programmer" or "Date")) mode = "Standard";
+        if (mode is not ("Scientific" or "Programmer" or "Date" or "Time" or "Graphing")) mode = "Standard";
         bool changed = mode != _mode;
+        // Without a saved window size the window grows for the graph; a saved size already includes it.
+        bool adjustWidth = IsLoaded || (_opts.Width == null && _vm.Settings.WindowWidth == null);
+        if (changed && _mode == "Graphing") LeaveGraphing(adjustWidth);
+        if (changed && mode == "Graphing") EnterGraphing(adjustWidth);
         double delta = KeypadHeightFor(mode) - KeypadHeightFor(_mode);
         double minHeight = BaseMinHeight + (KeypadHeightFor(mode) - StdKeypadHeight);
 
@@ -96,14 +104,22 @@ public partial class MainWindow
         SciKeypad.Visibility = mode == "Scientific" ? Visibility.Visible : Visibility.Collapsed;
         ProgKeypad.Visibility = mode == "Programmer" ? Visibility.Visible : Visibility.Collapsed;
         DatePanel.Visibility = mode == "Date" ? Visibility.Visible : Visibility.Collapsed;
+        TimeKeypad.Visibility = mode == "Time" ? Visibility.Visible : Visibility.Collapsed;
+        GraphKeypad.Visibility = mode == "Graphing" ? Visibility.Visible : Visibility.Collapsed;
         _mode = mode;
         if (mode == "Programmer") UpdateProgrammerUi();
+        if (mode == "Time") UpdateTimeUi();
         if (_second) ToggleSecond();
         CancelKeyMove();
         if (_vm.Settings.Mode != mode)
         {
             _vm.SetMode(mode); // re-formats results (F-E only applies in scientific mode)
             if (IsLoaded) SaveSettings();
+        }
+        if (mode == "Graphing")
+        {
+            if (_graphAngleButton != null) _graphAngleButton.Content = GraphAngleText();
+            RefreshGraph();
         }
     }
 
@@ -274,12 +290,15 @@ public partial class MainWindow
     private void ToggleSecond()
     {
         _second = !_second;
-        foreach (var (primary, secondary) in SecondFunctions)
+        foreach (var keys in new[] { _sciButtons, _graphButtons })
         {
-            if (!_sciButtons.TryGetValue(primary, out var b)) continue;
-            var (content, tip) = SciLabel(_second ? secondary : primary);
-            b.Content = content;
-            b.ToolTip = tip;
+            foreach (var (primary, secondary) in SecondFunctions)
+            {
+                if (!keys.TryGetValue(primary, out var b)) continue;
+                var (content, tip) = SciLabel(_second ? secondary : primary);
+                b.Content = content;
+                b.ToolTip = tip;
+            }
         }
         UpdateSciToggles();
     }
@@ -302,6 +321,7 @@ public partial class MainWindow
     {
         if (_angleButton != null) _angleButton.Content = AngleText();
         Highlight(_sciButtons.GetValueOrDefault("2nd"), _second);
+        Highlight(_graphButtons.GetValueOrDefault("2nd"), _second);
         Highlight(_feButton, _vm.Settings.ScientificNotation);
     }
 
@@ -390,6 +410,7 @@ public partial class MainWindow
     private void OpenTrigPopup()
     {
         _trigPopup ??= MakePopup(_trigButton!);
+        _trigPopup.PlacementTarget = _mode == "Graphing" ? _graphTrigButton : _trigButton;
         _trigPopup.Child = BuildTrigPanel();
         _trigPopup.IsOpen = true;
     }
@@ -414,6 +435,7 @@ public partial class MainWindow
     private void OpenFuncPopup()
     {
         _funcPopup ??= MakePopup(_funcButton!);
+        _funcPopup.PlacementTarget = _mode == "Graphing" ? _graphFuncButton : _funcButton;
         var grid = new UniformGrid { Columns = 2 };
         grid.Children.Add(PopupKey(Rich(new Run("|"), Italic("x"), new Run("|")), "Absolute value", () => PressFromPopup(_funcPopup, "abs")));
         grid.Children.Add(PopupKey(Rich(new Run("⌊"), Italic("x"), new Run("⌋")), "Floor: round down", () => PressFromPopup(_funcPopup, "floor")));

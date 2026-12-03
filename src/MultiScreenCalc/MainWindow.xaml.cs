@@ -139,9 +139,14 @@ public partial class MainWindow : Window
         BuildScientificKeypad();
         BuildProgrammerKeypad();
         BuildDatePanel();
-        if (opts.Mode != null) settings.Mode = opts.Mode;
+        BuildTimeKeypad();
+        BuildGraphingKeypad();
+        BuildGraphPanel();
+        _vm.GraphChanged += () => Dispatcher.BeginInvoke(new Action(RefreshGraph), DispatcherPriority.Render);
+        _vm.ActiveChanged += RefreshGraph;
         // A saved window height already fits the saved keypad; otherwise grow for the taller scientific keypad.
-        ApplyMode(settings.Mode, adjustWindow: opts.Height == null && settings.WindowHeight == null);
+        // A --mode option goes through ApplyMode → SetMode so the engine switches mode too (not just the setting).
+        ApplyMode(opts.Mode ?? settings.Mode, adjustWindow: opts.Height == null && settings.WindowHeight == null);
         Loaded += OnLoaded;
         ContentRendered += OnContentRendered;
         Closing += OnClosing;
@@ -296,6 +301,11 @@ public partial class MainWindow : Window
     private void ApplyTapeSide(string side, bool adjustWindow = true)
     {
         if (side is not ("Left" or "Right")) side = "Off";
+        if (side != "Off" && _mode == "Graphing")
+        {
+            ShowToast("The graph takes the tape's place in Graphing mode");
+            return;
+        }
         var s = _vm.Settings;
         string old = _shownTapeSide;
         bool wasVisible = old != "Off", nowVisible = side != "Off";
@@ -464,14 +474,16 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        if (alt && !ctrl && (key is Key.D1 or Key.NumPad1 or Key.D2 or Key.NumPad2 or Key.D3 or Key.NumPad3 or Key.D4 or Key.NumPad4))
+        if (alt && !ctrl && (key is >= Key.D1 and <= Key.D6 or >= Key.NumPad1 and <= Key.NumPad6))
         {
-            // Alt+1…4: Standard, Scientific, Programmer, Date calculation — like the Windows Calculator.
+            // Alt+1…6: Standard, Scientific, Programmer, Date calculation, Time calculation, Graphing.
             ApplyMode(key switch
             {
                 Key.D2 or Key.NumPad2 => "Scientific",
                 Key.D3 or Key.NumPad3 => "Programmer",
                 Key.D4 or Key.NumPad4 => "Date",
+                Key.D5 or Key.NumPad5 => "Time",
+                Key.D6 or Key.NumPad6 => "Graphing",
                 _ => "Standard",
             }, true);
             e.Handled = true;
@@ -581,7 +593,21 @@ public partial class MainWindow : Window
             };
             if (prog != null) return prog;
         }
-        if (mode == "Scientific")
+        if (mode == "Time")
+        {
+            string? time = ch switch
+            {
+                ':' => ":",
+                'h' or 'H' => "uh",
+                'm' or 'M' => "umin",
+                's' or 'S' => "us",
+                'n' or 'N' => "now",
+                _ => null,
+            };
+            if (time != null) return time;
+        }
+        if (mode == "Graphing" && ch is 'x' or 'X') return "varx";
+        if (mode is "Scientific" or "Graphing")
         {
             string? sci = ch switch
             {
@@ -1024,7 +1050,8 @@ public partial class MainWindow : Window
     {
         var colors = _vm.Settings.KeyColors;
         // Colors are stored per key, so a digit colored on one keypad has the same color on the other.
-        foreach (var b in _keyButtons.Values.Concat(_sciButtons.Values).Concat(_progButtons.Values))
+        foreach (var b in _keyButtons.Values.Concat(_sciButtons.Values).Concat(_progButtons.Values)
+                     .Concat(_timeButtons.Values).Concat(_graphButtons.Values))
         {
             if (b.Tag is not string tag) continue;
             KeyColorSetting? kc = null;
@@ -1430,6 +1457,8 @@ public partial class MainWindow : Window
         cm.Items.Add(Item("Scientific", () => ApplyMode("Scientific", true), "Alt+2", null, true, _mode == "Scientific"));
         cm.Items.Add(Item("Programmer", () => ApplyMode("Programmer", true), "Alt+3", null, true, _mode == "Programmer"));
         cm.Items.Add(Item("Date calculation", () => ApplyMode("Date", true), "Alt+4", null, true, _mode == "Date"));
+        cm.Items.Add(Item("Time calculation", () => ApplyMode("Time", true), "Alt+5", null, true, _mode == "Time"));
+        cm.Items.Add(Item("Graphing", () => ApplyMode("Graphing", true), "Alt+6", null, true, _mode == "Graphing"));
         cm.Items.Add(new Separator());
         cm.Items.Add(Item("New screen", () => _vm.AddScreen(), "Ctrl+N", ""));
         cm.Items.Add(Item("Clear all screens", _vm.ClearAllScreens, null, ""));

@@ -58,6 +58,10 @@
                                  FontSize="{Binding DataContext.ResultFontSize, RelativeSource={RelativeSource AncestorType=Window}}"/>
                 </Grid>
 
+                <!-- Graphing mode: a stripe in the function's line color -->
+                <Border Width="5" HorizontalAlignment="Left" Background="{Binding GraphBrush}" IsHitTestVisible="False"
+                        Visibility="{Binding ShowGraphStripe, Converter={StaticResource BoolToVis}}"/>
+
                 <!-- Active outline (drawn on top so it doesn't shift the content) -->
                 <Border BorderBrush="{Binding BorderBrush}" BorderThickness="2" IsHitTestVisible="False"/>
 
@@ -138,7 +142,12 @@
             <ColumnDefinition x:Name="TapeColLeft" Width="Auto"/>
             <ColumnDefinition x:Name="MainCol" Width="*"/>
             <ColumnDefinition x:Name="TapeColRight" Width="Auto"/>
+            <ColumnDefinition x:Name="GraphCol" Width="Auto"/>
         </Grid.ColumnDefinitions>
+
+        <!-- ===== Graph (Graphing mode; built in MainWindow.Graphing.cs) ===== -->
+        <Border x:Name="GraphPanel" Grid.Column="3" Background="{StaticResource PanelBg}" BorderBrush="#2E2E2E"
+                BorderThickness="1,0,0,0" Visibility="Collapsed" SizeChanged="GraphPanel_SizeChanged"/>
 
         <!-- ===== Tape (left or right) ===== -->
         <Border x:Name="TapePanel" Grid.Column="2" MinWidth="150" Background="{StaticResource PanelBg}"
@@ -247,7 +256,7 @@
                     </Button>
                 </StackPanel>
                 <Button Grid.Column="2" Style="{StaticResource ChipButton}" Margin="0,0,4,0" Click="DecimalsChip_Click"
-                        Visibility="{Binding IsProgrammer, Converter={StaticResource InvBoolToVis}}"
+                        Visibility="{Binding ShowDecimals, Converter={StaticResource BoolToVis}}"
                         ToolTip="Decimal places shown. Click to change.">
                     <TextBlock>
                         <Run Text="Dec" Foreground="{StaticResource TextSecondary}"/>
@@ -359,6 +368,14 @@
 
             <!-- Date calculation panel (MainWindow.Date.cs) -->
             <Grid x:Name="DatePanel" Grid.Row="3" Visibility="Collapsed" Height="350"/>
+
+            <!-- Time keypad (MainWindow.Time.cs) -->
+            <Grid x:Name="TimeKeypad" Grid.Row="3" Visibility="Collapsed" Margin="-1,0,-1,-1"
+                  Button.Click="TimeKey_Click" MouseRightButtonUp="Keypad_MouseRightButtonUp"/>
+
+            <!-- Graphing keypad (MainWindow.Graphing.cs) -->
+            <Grid x:Name="GraphKeypad" Grid.Row="3" Visibility="Collapsed" Margin="-1,0,-1,-1"
+                  Button.Click="GraphKey_Click" MouseRightButtonUp="Keypad_MouseRightButtonUp"/>
         </Grid>
 
         <!-- ===== Color picker ===== -->

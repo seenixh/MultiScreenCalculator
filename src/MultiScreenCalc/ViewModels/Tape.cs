@@ -68,7 +68,8 @@ public static class TapeBuilder
             yield return new TapeLine
             {
                 Kind = TapeKind.Operand,
-                Text = plain is decimal p ? vm.Format(p) : vm.FormatExpr(operand),
+                // In Time mode plain numbers are in the input unit, so show them as typed.
+                Text = plain is decimal p && !vm.IsTime ? vm.Format(p) : vm.FormatExpr(operand),
                 Op = op?.ToString() ?? (complete ? "=" : ""),
                 Live = !complete,
                 Item = item,
@@ -86,12 +87,14 @@ public static class TapeBuilder
             if (lines.Count > 0) lines.Add(new TapeLine { Kind = TapeKind.Gap });
             lines.AddRange(h.Approx is double wide
                 ? Calculation(vm, h.Expression, true, h, null, vm.FormatWide(wide))
-                : Calculation(vm, h.Expression, true, h, h.Result, vm.Format(h.Result)));
+                : Calculation(vm, h.Expression, true, h, h.Result, vm.FormatStored(h.Expression, h.Result)));
         }
         if (!s.JustEvaluated && s.Expression.Length > 0)
         {
             if (lines.Count > 0) lines.Add(new TapeLine { Kind = TapeKind.Gap });
-            lines.AddRange(Calculation(vm, s.Expression, false, null, s.Value, s.ResultText));
+            // A function of x has no value to tally: show it once, as the graph labels it.
+            if (s.IsFunction) lines.Add(new TapeLine { Kind = TapeKind.Operand, Text = "y = " + s.ResultText, Op = "", Live = true });
+            else lines.AddRange(Calculation(vm, s.Expression, false, null, s.Value, s.ResultText));
         }
         return lines;
     }
