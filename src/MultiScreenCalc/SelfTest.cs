@@ -1,0 +1,294 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using MultiScreenCalc.Core;
+using MultiScreenCalc.Models;
+using MultiScreenCalc.ViewModels;
+using E = MultiScreenCalc.Core.ExpressionEditor;
+
+namespace MultiScreenCalc;
+
+/// <summary>Run with: MultiScreenCalc.exe --selftest result.txt</summary>
+internal static class SelfTest
+{
+    public static int Run(string outPath)
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
+        var log = new StringBuilder();
+        int pass = 0, fail = 0;
+
+        void Check(string name, object? actual, object? expected)
+        {
+            string a = Convert.ToString(actual, CultureInfo.InvariantCulture) ?? "null";
+            string x = Convert.ToString(expected, CultureInfo.InvariantCulture) ?? "null";
+            if (a == x) pass++;
+            else
+            {
+                fail++;
+                log.AppendLine($"FAIL {name}: expected [{x}] got [{a}]");
+            }
+        }
+
+        static void Keys2(MainViewModel m, string ks)
+        {
+            foreach (char c in ks) m.Press(MainWindow.MapChar(c) ?? throw new InvalidOperationException("key " + c));
+        }
+
+        static string Eval(string e) =>
+            CalcEngine.TryEvaluate(CalcEngine.PrepareForEval(e), out var v, out var err)
+                ? NumberFormatter.FormatResult(v, -1, false)
+                : "ERR:" + err;
+
+        try
+        {
+            // ---- Engine ----
+            Check("add", Eval("965+285"), "1250");
+            Check("decimals", Eval("785+365.32"), "1150.32");
+            Check("precedence", Eval("2+3×4"), "14");
+            Check("parens", Eval("(2+3)×4"), "20");
+            Check("divide", Eval("10÷4"), "2.5");
+            Check("exact decimal", Eval("0.1+0.2"), "0.3");
+            Check("pct add", Eval("50+10%"), "55");
+            Check("pct sub", Eval("50−10%"), "45");
+            Check("pct mul", Eval("50×10%"), "5");
+            Check("pct alone", Eval("10%"), "0.1");
+            Check("pct neg", Eval("50+−10%"), "45");
+            Check("tip", Eval("86.4+18%"), "101.952");
+            Check("sqrt", Eval("√9"), "3");
+            Check("sqrt group", Eval("√(16)+1"), "5");
+            Check("sqrt 2", Eval("√2"), "1.414213562373");
+            Check("square", Eval("3²"), "9");
+            Check("neg square", Eval("−3²"), "-9");
+            Check("paren neg square", Eval("(−3)²"), "9");
+            Check("reciprocal", Eval("(1÷4)"), "0.25");
+            Check("implicit paren", Eval("2(3)"), "6");
+            Check("implicit sqrt", Eval("2√9"), "6");
+            Check("div zero", Eval("5÷0"), "ERR:Cannot divide by zero");
+            Check("sqrt neg", Eval("√(−4)"), "ERR:Invalid input");
+            Check("third", Eval("1÷3×3"), "1");
+            Check("two thirds", Eval("2÷3"), "0.666666666667");
+            Check("mul neg", Eval("5×−3"), "-15");
+            Check("trailing dot", Eval("5.+1"), "6");
+            Check("overflow", Eval("99999999999999999999×99999999999999999999"), "ERR:Overflow");
+            Check("prep trailing op", CalcEngine.PrepareForEval("965+"), "965");
+            Check("prep open paren", CalcEngine.PrepareForEval("5×(3+"), "5×(3)");
+            Check("prep only op", CalcEngine.PrepareForEval("√("), "");
+
+            // ---- Editor ----
+            Check("digit replaces 0", E.AppendDigit("0", '5'), "5");
+            Check("digit after op 0", E.AppendDigit("5+0", '3'), "5+3");
+            Check("digit after paren", E.AppendDigit("(2)", '3'), "(2)×3");
+            Check("dot empty", E.AppendDecimal(""), "0.");
+            Check("dot twice", E.AppendDecimal("5."), "5.");
+            Check("dot after op", E.AppendDecimal("5+"), "5+0.");
+            Check("op replace", E.AppendOperator("5+", '×'), "5×");
+            Check("op neg", E.AppendOperator("5×", '−'), "5×−");
+            Check("op replace neg", E.AppendOperator("5×−", '+'), "5+");
+            Check("op empty", E.AppendOperator("", '+'), "0+");
+            Check("op empty minus", E.AppendOperator("", '−'), "−");
+            Check("op after (", E.AppendOperator("(", '×'), "(");
+            Check("negate", E.Negate("5"), "(−5)");
+            Check("negate back", E.Negate("(−5)"), "5");
+            Check("negate binary", E.Negate("5−3"), "5−(−3)");
+            Check("negate leading", E.Negate("−5"), "5");
+            Check("negate empty", E.Negate(""), "−");
+            Check("square last", E.Square("2+3"), "2+3²");
+            Check("square group", E.Square("(2+3)"), "(2+3)²");
+            Check("square sqrt", E.Square("√9"), "(√9)²");
+            Check("sqrt num", E.SquareRoot("16"), "√16");
+            Check("sqrt prefix", E.SquareRoot("2+"), "2+√");
+            Check("recip", E.Reciprocal("4"), "(1÷4)");
+            Check("recip div", Eval(E.Reciprocal("2÷9")), "18");
+            Check("close paren", E.CloseParen("(5"), "(5)");
+            Check("close paren none", E.CloseParen("5"), "5");
+            Check("open paren mult", E.OpenParen("5"), "5×(");
+            Check("CE", E.ClearEntry("12+345"), "12+");
+            Check("as operand", E.AsOperand("965+285"), "(965+285)");
+            Check("as operand single", E.AsOperand("(1÷4)"), "(1÷4)");
+            Check("insert after op", E.InsertValue("100+", 1250m), "100+1250");
+            Check("insert replace", E.InsertValue("100", 5m), "5");
+            Check("insert neg", E.InsertValue("2×", -3m), "2×(−3)");
+            Check("insert after paren", E.InsertValue("(2)", 3m), "(2)×3");
+            Check("paste", E.SanitizePaste("$1,234.50 * 2", CultureInfo.CurrentCulture), "1234.50×2");
+            Check("format expr", NumberFormatter.FormatExpression("1250.5+3000", true), "1,250.5+3,000");
+            Check("format 2dp", NumberFormatter.FormatResult(1250m, 2, true), "1,250.00");
+            Check("format auto", NumberFormatter.FormatResult(1250.5m, -1, true), "1,250.5");
+            Check("format neg zero", NumberFormatter.FormatResult(-0.001m, 2, true), "0.00");
+            Check("plain neg", NumberFormatter.ToPlain(-12.5m), "−12.5");
+
+            // ---- View model flow (mirrors the video) ----
+            var vm = new MainViewModel(new AppSettings());
+            void Keys(string ks) { foreach (char c in ks) vm.Press(MainWindow.MapChar(c) ?? throw new InvalidOperationException("key " + c)); }
+            Keys("965+285");
+            Check("live preview", vm.Active.ResultText, "1,250.00");
+            Check("expr text", vm.Active.ExpressionText, "965+285");
+            Keys("=");
+            Check("new screen on =", vm.Screens.Count, 2);
+            Check("active moved", vm.Screens.IndexOf(vm.Active), 1);
+            Check("s1 result", vm.Screens[0].ResultText, "1,250.00");
+            Check("s1 expr", vm.Screens[0].ExpressionText, "965+285 =");
+            Check("s1 history", vm.Screens[0].History.Count, 1);
+            Check("s2 name", vm.Screens[1].Name, "Screen 2");
+            Keys("350+65=785+365.32=");
+            Check("4 screens", vm.Screens.Count, 4);
+            Check("s3", vm.Screens[2].ResultText, "1,150.32");
+            Check("total", vm.TotalText, "2,815.32");
+
+            // continue after "=" on an earlier screen
+            vm.SelectIndex(0);
+            Keys("×2");
+            Check("continue wrap", vm.Active.Expression, "(965+285)×2");
+            Check("continue value", vm.Active.ResultText, "2,500.00");
+            Keys("=");
+            Check("no new screen when not last", vm.Screens.Count, 4);
+            Keys("5");
+            Check("digit starts fresh", vm.Active.Expression, "5");
+
+            // undo / redo
+            vm.Undo();
+            Check("undo digit", vm.Active.Expression, "(965+285)×2");
+            vm.Redo();
+            Check("redo digit", vm.Active.Expression, "5");
+
+            // rename, color, move, delete, undo
+            vm.Rename(vm.Screens[1], "Groceries");
+            Check("rename", vm.Screens[1].Name, "Groceries");
+            vm.SetColor(vm.Screens[1], "#1f8a4c");
+            Check("color", vm.Screens[1].ColorHex, "#1F8A4C");
+            var g = vm.Screens[1];
+            vm.Move(g, -1);
+            Check("move up", vm.Screens.IndexOf(g), 0);
+            vm.Delete(g);
+            Check("delete", vm.Screens.Any(x => x.Name == "Groceries"), false);
+            vm.Undo();
+            Check("undo delete", vm.Screens[0].Name, "Groceries");
+            Check("undo keeps color", vm.Screens[0].ColorHex, "#1F8A4C");
+
+            // memory
+            vm.SelectIndex(0);
+            vm.Press("MS");
+            Check("memory", vm.MemoryText, "415.00");
+            vm.SelectIndex(3);
+            vm.Press("C");
+            vm.Press("MR");
+            Check("memory recall", vm.Active.Expression, "415");
+
+            // insert from another screen + total insert
+            vm.Press("+");
+            vm.InsertFromScreen(vm.Screens[0]);
+            Check("insert screen", vm.Active.Expression, "415+415");
+
+            // exclusion from total
+            decimal before = vm.TotalValue;
+            vm.ToggleInclude(vm.Screens[0]);
+            Check("exclude total", vm.TotalValue, before - 415m);
+
+            // state round trip
+            var json = System.Text.Json.JsonSerializer.Serialize(vm.ToState());
+            var vm2 = new MainViewModel(new AppSettings());
+            vm2.LoadSession(System.Text.Json.JsonSerializer.Deserialize<SessionState>(json)!, false);
+            Check("roundtrip count", vm2.Screens.Count, vm.Screens.Count);
+            Check("roundtrip name", vm2.Screens[0].Name, "Groceries");
+            Check("roundtrip total", vm2.TotalText, vm.TotalText);
+            Check("roundtrip active", vm2.Screens.IndexOf(vm2.Active), vm.Screens.IndexOf(vm.Active));
+
+            // settings
+            vm.SetDecimalPlaces(-1);
+            Check("auto decimals", vm.Screens[2].ResultText, "1,150.32");
+            vm.SetNewScreenOnEquals(false);
+            vm.SelectIndex(vm.Screens.Count - 1);
+            int count = vm.Screens.Count;
+            vm.Press("C");
+            Keys("1+1=");
+            Check("no auto screen", vm.Screens.Count, count);
+
+            // unary keys after "=" apply to the whole calculation
+            Keys("q");
+            Check("square after =", vm.Active.Expression, "(1+1)²");
+            Check("square after = value", vm.Active.Value, 4m);
+
+            // ---- Tape ----
+            var split = TapeBuilder.Split("965+285×−3");
+            Check("tape split count", split.Count, 3);
+            Check("tape split op", split[1].Op, '×');
+            Check("tape split neg", split[2].Operand, "−3");
+            Check("tape split parens", TapeBuilder.Split("(2+3)×4").Count, 2);
+            Check("tape split unary start", TapeBuilder.Split("−5+3")[0].Operand, "−5");
+            var tvm = new MainViewModel(new AppSettings { TapeSide = "Right" });
+            foreach (char c in "965+285=") tvm.Press(MainWindow.MapChar(c)!);
+            tvm.SelectIndex(0);
+            var lines = tvm.TapeLines;
+            Check("tape lines", string.Join("|", lines.Select(l => $"{l.Kind}:{l.Text}:{l.Op}")),
+                  "Operand:965.00:+|Operand:285.00:=|Total:1,250.00:");
+            Keys2(tvm, "+5");
+            Check("tape live", tvm.TapeLines.Count(l => l.Live), 4);
+            Check("tape hidden when off", new MainViewModel(new AppSettings()).TapeLines.Count, 0);
+            Check("tape text", TapeBuilder.ToText(lines).Replace("\r", ""), "  965.00 +\n  285.00 =\n----------\n1,250.00");
+            tvm.SetTapeFontSize(18);
+            Check("tape font", tvm.TapeFontSize, 18.0);
+            tvm.SetTapeTextColor("#ffe08a");
+            Check("tape color", tvm.Settings.TapeTextColor, "#FFE08A");
+            tvm.SetTapeTextColor(null);
+            Check("tape color default", ((System.Windows.Media.SolidColorBrush)tvm.TapeTextBrush).Color.ToString(), "#FFFFFFFF");
+
+            // ---- Keypad layout ----
+            var layout = KeypadLayout.Normalize(null);
+            Check("layout default", KeypadLayout.IsDefault(layout), true);
+            Check("layout swap", KeypadLayout.Swap(layout, "=", "+"), true);
+            Check("layout swapped", $"{layout[26]} {layout[30]}", "= +");
+            Check("layout kept", KeypadLayout.Normalize(layout.ToList())[26], "=");
+            Check("layout bad reset", KeypadLayout.IsDefault(KeypadLayout.Normalize(new[] { "1", "2" })), true);
+            Check("layout dup reset", KeypadLayout.IsDefault(KeypadLayout.Normalize(Enumerable.Repeat("1", 31).ToList())), true);
+            Check("layout unknown swap", KeypadLayout.Swap(layout, "=", "nope"), false);
+
+            // ---- Screen text colors ----
+            var cvm = new MainViewModel(new AppSettings());
+            var cs = cvm.Active;
+            cvm.SetDigitsColor(cs, "#ff6b6b");
+            cvm.SetNameColor(cs, "#ffe08a");
+            Check("digits color", ((System.Windows.Media.SolidColorBrush)cs.DigitsBrush).Color.ToString(), "#FFFF6B6B");
+            Check("name color", ((System.Windows.Media.SolidColorBrush)cs.NameBrush).Color.ToString(), "#FFFFE08A");
+            var cjson = System.Text.Json.JsonSerializer.Serialize(cvm.ToState());
+            var cvm2 = new MainViewModel(new AppSettings());
+            cvm2.LoadSession(System.Text.Json.JsonSerializer.Deserialize<SessionState>(cjson)!, false);
+            Check("colors roundtrip", $"{cvm2.Active.DigitsColor} {cvm2.Active.NameColor}", "#FF6B6B #FFE08A");
+            cvm.ResetScreenColors(cs);
+            Check("colors reset", cs.HasCustomColors, false);
+            cvm.Undo();
+            Check("colors reset undo", cvm.Active.DigitsColor, "#FF6B6B");
+
+            // ---- Active screen highlight ----
+            static string Bg(ScreenViewModel s) => ((System.Windows.Media.SolidColorBrush)s.BackgroundBrush).Color.ToString();
+            static string Bd(ScreenViewModel s) => ((System.Windows.Media.SolidColorBrush)s.BorderBrush).Color.ToString();
+            var hvm = new MainViewModel(new AppSettings());
+            hvm.AddScreen();
+            var act = hvm.Active; var other = hvm.Screens[0];
+            Check("highlight default fill", Bg(act), "#FF2A4BA5");
+            Check("highlight default border", Bd(act), "#FF9CB8FF");
+            hvm.SetHighlightFill("#1f8a4c");
+            Check("highlight custom fill", Bg(act), "#FF1F8A4C");
+            hvm.SetHighlightFill("None");
+            Check("highlight no fill", Bg(act), Bg(other));
+            hvm.SetHighlightBorder("#ff6b6b");
+            Check("highlight custom border", Bd(act), "#FFFF6B6B");
+            Check("highlight inactive no border", Bd(other), "#00FFFFFF");
+            hvm.SetHighlightBorder("None");
+            Check("highlight no border", Bd(act), "#00FFFFFF");
+            hvm.SetHighlightFill(null);
+            hvm.SetHighlightBorder(null);
+            Check("highlight reset", $"{Bg(act)} {Bd(act)}", "#FF2A4BA5 #FF9CB8FF");
+        }
+        catch (Exception ex)
+        {
+            fail++;
+            log.AppendLine("EXCEPTION " + ex);
+        }
+
+        log.Insert(0, $"{pass} passed, {fail} failed{Environment.NewLine}");
+        File.WriteAllText(outPath, log.ToString());
+        return fail;
+    }
+}

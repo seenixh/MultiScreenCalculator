@@ -1,0 +1,49 @@
+﻿<Window x:Class="MultiScreenCalc.Views.SessionsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Sessions" Width="440" Height="520" MinWidth="360" MinHeight="340"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource DialogBg}" Foreground="{StaticResource TextPrimary}" FontFamily="{StaticResource UiFont}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="Save the current screens as" FontWeight="SemiBold" Margin="2,0,0,6"/>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="NameBox" MaxLength="60" KeyDown="NameBox_KeyDown"/>
+            <Button Grid.Column="1" Content="Save" MinWidth="80" Margin="8,0,0,0" Click="Save_Click"/>
+        </Grid>
+
+        <TextBlock Grid.Row="2" Text="Saved sessions" FontWeight="SemiBold" Margin="2,18,0,6"/>
+        <ListBox x:Name="List" Grid.Row="3" HorizontalContentAlignment="Stretch" MouseDoubleClick="List_MouseDoubleClick"
+                 SelectionChanged="List_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="2,4">
+                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Details}" FontSize="11.5" Opacity="0.65"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="EmptyText" Grid.Row="3" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Foreground="{StaticResource TextSecondary}" Text="No saved sessions yet.&#10;Type a name above and click Save."/>
+
+        <WrapPanel Grid.Row="4" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button x:Name="OpenButton" Content="Open" Margin="0,0,6,6" Click="Open_Click"/>
+            <Button x:Name="RenameButton" Content="Rename" Margin="0,0,6,6" Click="Rename_Click"/>
+            <Button x:Name="DeleteButton" Content="Delete" Margin="0,0,6,6" Click="Delete_Click"/>
+            <Button Content="Open folder" Margin="0,0,6,6" Click="OpenFolder_Click"/>
+            <Button Content="Close" IsCancel="True" Margin="0,0,0,6"/>
+        </WrapPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,61 @@
+# Multi-Screen Calculator for Windows
+
+A standard calculator whose display can be **split into several independent screens**, each with its own
+calculation, so you can keep several sums going side by side (fuel, groceries, rent split…) in one window.
+
+## Install
+
+Download from the [latest release](https://github.com/seenixh/MultiScreenCalculator/releases/latest):
+
+- **`MultiScreenCalculator-Setup-<version>.exe`**: installer. Installs for your user only (no administrator prompt), adds a Start-menu shortcut, and can open `.mscalc` session files.
+- **`MultiScreenCalc.exe`**: standalone app; no install needed, just run it.
+
+Both include .NET, so nothing else needs to be installed. Requires 64-bit Windows 10 or 11.
+
+## Features
+
+| | |
+|---|---|
+| **Split screens** | The `+` button (Ctrl+N) adds a screen. By default, pressing `=` on the last screen opens a fresh one (turn this off under ☰ → Options). Six screens fit in the default window; more scroll, with the scrollbar in its own lane beside the screens. |
+| **Resizing** | The keypad keeps its size. Making the window taller or shorter only changes the screen area, so a taller window shows more screens. |
+| **Name screens** | Double-click a screen's name, press F2, or right-click → Rename. |
+| **Screen colors** | Right-click a screen → Colors to set its background, digits or name color (swatches, a hex box, or "More colors…"), or reset them. The palette button on hover (or Ctrl+B) goes straight to the background. The active screen keeps a bright outline and bold name. |
+| **Active screen highlight** | ☰ → Screen highlight: pick a different fill color for the active screen or turn the fill off, and pick a border color or turn the border off. |
+| **Custom keypad** | Right-click any key to change its background or text color, or choose "Move this key…" and click the key it should swap places with. "Reset to default layout" and "Reset all key colors" undo it all. |
+| **Key light-up** | Right-click a key → Light up when pressed (also under ☰ → Options): the character lights up in a color you choose, either quick on/quick off, quick on/fade off, or fade on/fade off. |
+| **Key grow / bold** | Right-click a key → Grow / bold when pressed (also under ☰ → Options): turn it on or off, pick 1× (same size), 2×, 3× or 4×, add Bold, and choose whether the size change is animated or snaps. 1× + Bold makes keys just turn bold. Works together with light-up. |
+| **Move screens** | Drag a screen (it lifts up and the others slide out of the way), use ▲ ▼ on hover, Ctrl+↑ / Ctrl+↓, or right-click → Move. |
+| **Tape** | Ctrl+T (or the list button) shows an adding-machine style tape for the active screen, on the left or right (☰ → Tape). It lists each calculation line by line and tallies the one you're typing live. Double-click a value to reuse it. Right-click the tape to change its text color and size, switch sides, or put a calculation back on the screen. Drag the window edge on the tape's side to resize just the tape; it keeps that width when closed and reopened. |
+| **Save states** | Everything is saved automatically and restored on next launch. Save named sessions (Ctrl+S / Ctrl+Shift+S), manage them (Ctrl+O), or import/export `.mscalc` files (☰ → Session). |
+| **Undo / redo** | The ↶ ↷ buttons at the left of the status row, or Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z), undo and redo every change, including deleted screens, colors, and loading a session. The buttons dim when there's nothing to undo or redo. |
+| **Σ total** | The status row shows the total of all screens; click it to insert the total. Right-click a screen → "Include in total" to leave it out. |
+| **Use one screen's result in another** | Ctrl+click a screen (or right-click → Use in…) to drop its value into the active screen. |
+| **Memory** | MC, MR, M+, M−, MS (shared by all screens). MC and MR are greyed out until memory holds a value. |
+| **Keypad** | Laid out like the Windows 11 Calculator (% CE C ⌫ / ¹⁄x x² ²√x ÷ / digits / ± 0 . =), with "=" in your Windows accent color, plus ( ) on the memory row. Results use exact decimal math (0.1 + 0.2 = 0.3). |
+| **Decimals** | The `Dec` chip switches between Auto, 0–8 places (default 2). Thousands separators can be toggled. |
+| **Export** | Copy all screens or the tape as text (Ctrl+Shift+C), or export to CSV (☰ → Copy & export). |
+| **Always on top** | Pin button or Ctrl+Shift+T. |
+
+Press **F1** in the app for the full keyboard shortcut list.
+
+## Data
+
+Settings, the autosave and saved sessions live in `%APPDATA%\MultiScreenCalc`.
+Set the environment variable `MULTISCREENCALC_DATA` to use a different folder (for example, a portable copy on a USB stick).
+
+## Building
+
+Needs the .NET 10 SDK. For the installer you also need [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+```powershell
+.\tools\build-release.ps1          # builds dist\MultiScreenCalc.exe, the installer and its .sha256
+```
+
+For a quick development build that uses the installed .NET runtime:
+
+```powershell
+dotnet publish src\MultiScreenCalc -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+```
+
+Built-in checks: `MultiScreenCalc.exe --selftest result.txt` runs over 100 checks of the calculation engine, the multi-screen behavior and the tape.
+`--demo --screenshot out.png [--tape Right]` renders a sample window to an image without touching your saved data.
