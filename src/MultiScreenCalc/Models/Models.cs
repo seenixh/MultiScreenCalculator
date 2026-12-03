@@ -33,6 +33,8 @@ public sealed class HistoryItem
 {
     public string Expression { get; set; } = "";
     public decimal Result { get; set; }
+    /// <summary>Set instead of <see cref="Result"/> when the answer was too large for decimal (e.g. 30!).</summary>
+    public double? Approx { get; set; }
     public DateTime Time { get; set; }
 }
 
@@ -73,6 +75,12 @@ public sealed class AppSettings
     public bool KeyGrowAnimate { get; set; } = true;
     /// <summary>Look for a newer release on GitHub when the app starts.</summary>
     public bool CheckForUpdates { get; set; } = true;
+    /// <summary>"Standard" or "Scientific" keypad.</summary>
+    public string Mode { get; set; } = "Standard";
+    /// <summary>"Deg", "Rad" or "Grad" for trigonometry.</summary>
+    public string AngleMode { get; set; } = "Deg";
+    /// <summary>Show results in e-notation (F-E).</summary>
+    public bool ScientificNotation { get; set; }
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }

@@ -74,6 +74,7 @@ public sealed class StartupOptions
     public string? ScreenshotPath { get; private set; }
     public string? Keys { get; private set; }
     public string? Tape { get; private set; }
+    public string? Mode { get; private set; }
     public int? Width { get; private set; }
     public int? Height { get; private set; }
 
@@ -91,6 +92,7 @@ public sealed class StartupOptions
                 case "--screenshot": o.ScreenshotPath = Next(); o.NoSave = true; break;
                 case "--keys": o.Keys = Next(); break;
                 case "--tape": o.Tape = Next(); break;
+                case "--mode": o.Mode = Next(); break;
                 case "--size":
                     string[] parts = (Next() ?? "").Split('x', 'X');
                     if (parts.Length == 2 && int.TryParse(parts[0], out int w) && int.TryParse(parts[1], out int h))

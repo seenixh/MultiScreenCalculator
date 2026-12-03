@@ -5,23 +5,27 @@ namespace MultiScreenCalc.Core;
 
 /// <summary>
 /// Pure functions that edit an expression string the way calculator keys do.
-/// Expressions use '.' as decimal point and the symbols + − × ÷ ( ) % ² √ internally.
+/// Expressions use '.' as decimal point and the symbols described in <see cref="CalcEngine"/>.
 /// </summary>
 public static class ExpressionEditor
 {
     public const int MaxDigits = 20;
-    private const string AllowedChars = "0123456789.+−×÷()%²√";
+    public const string BinaryOperators = "+−×÷^ʸ⨸ℓ";
+    private const string AllowedSymbols = "0123456789.+−×÷()%²³!√∛^ʸ⨸ℓπℯ";
 
     public static bool IsDigit(char c) => c >= '0' && c <= '9';
     public static bool IsDigitOrDot(char c) => IsDigit(c) || c == '.';
-    public static bool IsOperator(char c) => c == '+' || c == '−' || c == '×' || c == '÷';
-    public static bool IsPostfix(char c) => c == '%' || c == '²';
+    public static bool IsOperator(char c) => BinaryOperators.IndexOf(c) >= 0;
+    public static bool IsPostfix(char c) => c == '%' || c == '²' || c == '³' || c == '!';
+    public static bool IsConstant(char c) => c == 'π' || c == 'ℯ';
+    public static bool IsLetter(char c) => c >= 'a' && c <= 'z';
+    private static bool IsPrefix(char c) => c == '√' || c == '∛';
 
     public static bool EndsWithOperand(string e) =>
-        e.Length > 0 && (IsDigitOrDot(e[^1]) || e[^1] == ')' || IsPostfix(e[^1]));
+        e.Length > 0 && (IsDigitOrDot(e[^1]) || e[^1] == ')' || IsPostfix(e[^1]) || IsConstant(e[^1]));
 
     private static bool EndsWithClosedOperand(string e) =>
-        e.Length > 0 && (e[^1] == ')' || IsPostfix(e[^1]));
+        e.Length > 0 && (e[^1] == ')' || IsPostfix(e[^1]) || IsConstant(e[^1]));
 
     /// <summary>Start index of the trailing run of digits/dots, or -1.</summary>
     public static int CurrentNumberStart(string e)
@@ -32,8 +36,8 @@ public static class ExpressionEditor
     }
 
     /// <summary>
-    /// Start index of the last complete operand (a number or a parenthesised group, with any
-    /// leading √ and trailing % / ²), or -1 when the expression doesn't end with an operand.
+    /// Start index of the last complete operand (a number, a constant, or a parenthesised group with an optional
+    /// function name — each with any leading √/∛ and trailing % ² ³ !), or -1 when there is none.
     /// </summary>
     public static int LastOperandStart(string e)
     {
@@ -57,13 +61,18 @@ public static class ExpressionEditor
             }
             if (j < 0) return -1;
             i = j;
+            while (i > 0 && IsLetter(e[i - 1])) i--; // function name, e.g. sin(…)
         }
         else if (IsDigitOrDot(c))
         {
             while (i > 0 && IsDigitOrDot(e[i - 1])) i--;
         }
+        else if (IsConstant(c))
+        {
+            i--;
+        }
         else return -1;
-        while (i > 0 && e[i - 1] == '√') i--;
+        while (i > 0 && IsPrefix(e[i - 1])) i--;
         return i;
     }
 
@@ -90,8 +99,11 @@ public static class ExpressionEditor
         return true;
     }
 
+    private static bool IsSimpleOperand(string s) =>
+        IsPlainNumber(s) || IsSingleGroup(s) || (s.Length == 1 && IsConstant(s[0]));
+
     private static bool IsUnaryMinusAt(string e, int k) =>
-        k >= 0 && k < e.Length && e[k] == '−' && (k == 0 || "(+−×÷√".IndexOf(e[k - 1]) >= 0);
+        k >= 0 && k < e.Length && e[k] == '−' && (k == 0 || e[k - 1] == '(' || IsOperator(e[k - 1]) || IsPrefix(e[k - 1]));
 
     /// <summary>Wraps the whole expression in parentheses unless it already is a single operand.</summary>
     public static string AsOperand(string e)
@@ -129,16 +141,16 @@ public static class ExpressionEditor
         char last = e[^1];
         if (IsOperator(last))
         {
-            // "5×−" lets you multiply by a negative number.
-            if (op == '−' && (last == '×' || last == '÷')) return e + op;
+            // "5×−", "2^−" let you use a negative number after an operator.
+            if (op == '−' && last != '+' && last != '−') return e + op;
             string t = e;
             while (t.Length > 0 && IsOperator(t[^1])) t = t[..^1];
             if (t.Length == 0) return e;
-            if (t[^1] == '(' || t[^1] == '√') return op == '−' && t[^1] == '(' ? t + '−' : t;
+            if (t[^1] == '(' || IsPrefix(t[^1])) return op == '−' && t[^1] == '(' ? t + '−' : t;
             return t + op;
         }
         if (last == '(') return op == '−' ? e + '−' : e;
-        if (last == '√') return e;
+        if (IsPrefix(last)) return e;
         return e + op;
     }
 
@@ -156,7 +168,18 @@ public static class ExpressionEditor
         return e + ")";
     }
 
-    public static string Backspace(string e) => e.Length == 0 ? e : e[..^1];
+    /// <summary>Deletes the last character, or a whole function name like "sin(".</summary>
+    public static string Backspace(string e)
+    {
+        if (e.Length == 0) return e;
+        if (e[^1] == '(')
+        {
+            int k = e.Length - 1;
+            while (k > 0 && IsLetter(e[k - 1])) k--;
+            return e[..k];
+        }
+        return e[..^1];
+    }
 
     /// <summary>CE: removes the last operand (the number currently being entered).</summary>
     public static string ClearEntry(string e)
@@ -168,21 +191,30 @@ public static class ExpressionEditor
     public static string Percent(string e) =>
         EndsWithOperand(e) && e[^1] != '%' ? e + "%" : e;
 
-    public static string Square(string e)
+    /// <summary>Applies a postfix operator (² ³ !) to the last operand.</summary>
+    public static string Postfix(string e, char symbol)
     {
         int s = LastOperandStart(e);
         if (s < 0) return e;
         string op = e[s..];
-        return e[..s] + (IsPlainNumber(op) || IsSingleGroup(op) ? op + "²" : "(" + op + ")²");
+        return e[..s] + (IsSimpleOperand(op) ? op + symbol : "(" + op + ")" + symbol);
     }
 
-    public static string SquareRoot(string e)
+    public static string Square(string e) => Postfix(e, '²');
+    public static string Cube(string e) => Postfix(e, '³');
+    public static string Factorial(string e) => Postfix(e, '!');
+
+    /// <summary>Applies a prefix root (√ ∛) to the last operand, or starts one.</summary>
+    private static string PrefixRoot(string e, char symbol)
     {
         int s = LastOperandStart(e);
-        if (s < 0) return e.Length > 0 && e[^1] == '.' ? e : e + "√";
+        if (s < 0) return e.Length > 0 && e[^1] == '.' ? e : e + symbol;
         string op = e[s..];
-        return e[..s] + (IsPlainNumber(op) || IsSingleGroup(op) ? "√" + op : "√(" + op + ")");
+        return e[..s] + (IsPlainNumber(op) || IsSingleGroup(op) ? symbol + op : symbol + "(" + op + ")");
     }
+
+    public static string SquareRoot(string e) => PrefixRoot(e, '√');
+    public static string CubeRoot(string e) => PrefixRoot(e, '∛');
 
     public static string Reciprocal(string e)
     {
@@ -190,6 +222,30 @@ public static class ExpressionEditor
         if (s < 0) return e;
         return e[..s] + "(1÷" + e[s..] + ")";
     }
+
+    /// <summary>Applies a function (sin, log, abs…) to the last operand, or starts "name(".</summary>
+    public static string InsertFunction(string e, string name)
+    {
+        int s = LastOperandStart(e);
+        if (s < 0) return e.Length > 0 && e[^1] == '.' ? e : e + name + "(";
+        string op = e[s..];
+        return e[..s] + name + (IsSingleGroup(op) ? op : "(" + op + ")");
+    }
+
+    public static string AppendConstant(string e, char constant) =>
+        EndsWithOperand(e) ? e + "×" + constant : e + constant;
+
+    /// <summary>10ˣ, 2ˣ, eˣ: raises the base to the last operand, or starts "base^".</summary>
+    public static string PowerOf(string e, string @base)
+    {
+        int s = LastOperandStart(e);
+        if (s < 0) return e.Length > 0 && e[^1] == '.' ? e : e + @base + "^";
+        string op = e[s..];
+        return e[..s] + @base + "^" + (IsSimpleOperand(op) ? op : "(" + op + ")");
+    }
+
+    /// <summary>"exp": scientific-notation entry, e.g. 2 exp 3 → 2×10^3.</summary>
+    public static string AppendExp(string e) => EndsWithOperand(e) ? e + "×10^" : e;
 
     /// <summary>±: toggles the sign of the last operand.</summary>
     public static string Negate(string e)
@@ -246,7 +302,9 @@ public static class ExpressionEditor
                 case '-': case '−': case '–': sb.Append('−'); break;
                 case '*': case '×': case 'x': case 'X': sb.Append('×'); break;
                 case '/': case '÷': case ':': sb.Append('÷'); break;
-                case '(': case ')': case '%': case '²': case '√': sb.Append(ch); break;
+                case '(': case ')': case '%': case '²': case '³': case '√': case '∛': case '^': case '!': case 'π':
+                    sb.Append(ch);
+                    break;
             }
         }
         return sb.ToString();
@@ -257,7 +315,7 @@ public static class ExpressionEditor
     {
         if (string.IsNullOrEmpty(e)) return "";
         var sb = new StringBuilder(e.Length);
-        foreach (char c in e) if (AllowedChars.IndexOf(c) >= 0) sb.Append(c);
+        foreach (char c in e) if (AllowedSymbols.IndexOf(c) >= 0 || IsLetter(c)) sb.Append(c);
         return sb.Length > maxLength ? sb.ToString(0, maxLength) : sb.ToString();
     }
 }

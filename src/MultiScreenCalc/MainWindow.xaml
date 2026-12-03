@@ -347,6 +347,10 @@
                     <TextBlock Style="{StaticResource KeyGlyph}" Text="&#xE94E;"/>
                 </Button>
             </Grid>
+
+            <!-- Scientific keypad: built in code (MainWindow.Scientific.cs), shown instead of the standard one -->
+            <Grid x:Name="SciKeypad" Grid.Row="3" Visibility="Collapsed" Margin="-1,0,-1,-1"
+                  Button.Click="SciKey_Click" MouseRightButtonUp="Keypad_MouseRightButtonUp"/>
         </Grid>
 
         <!-- ===== Color picker ===== -->

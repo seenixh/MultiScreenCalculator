@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
@@ -8,9 +9,21 @@ public static class NumberFormatter
 {
     private static NumberFormatInfo Nfi => CultureInfo.CurrentCulture.NumberFormat;
 
-    /// <summary>Formats a result. decimals = -1 means automatic (up to 12 places, trailing zeros trimmed).</summary>
-    public static string FormatResult(decimal v, int decimals, bool grouping)
+    private static readonly Dictionary<string, string> FunctionDisplayNames = new(StringComparer.Ordinal)
     {
+        ["asin"] = "sin⁻¹", ["acos"] = "cos⁻¹", ["atan"] = "tan⁻¹",
+        ["asec"] = "sec⁻¹", ["acsc"] = "csc⁻¹", ["acot"] = "cot⁻¹",
+        ["asinh"] = "sinh⁻¹", ["acosh"] = "cosh⁻¹", ["atanh"] = "tanh⁻¹",
+        ["asech"] = "sech⁻¹", ["acsch"] = "csch⁻¹", ["acoth"] = "coth⁻¹",
+    };
+
+    /// <summary>
+    /// Formats a result. decimals = -1 means automatic (up to 12 places, trailing zeros trimmed).
+    /// <paramref name="scientific"/> shows it in e-notation (the F-E option).
+    /// </summary>
+    public static string FormatResult(decimal v, int decimals, bool grouping, bool scientific = false)
+    {
+        if (scientific) return FormatScientific((double)v, decimals);
         var nfi = Nfi;
         if (decimals >= 0)
         {
@@ -24,6 +37,19 @@ public static class NumberFormatter
         return a.ToString(grouping ? "#,##0.############" : "0.############", nfi);
     }
 
+    /// <summary>e-notation, e.g. 1.25e+3. Used for F-E and for results too large for normal display.</summary>
+    public static string FormatScientific(double v, int decimals)
+    {
+        if (v == 0) return "0";
+        string mantissa = decimals switch
+        {
+            < 0 => "0.##############",
+            0 => "0",
+            _ => "0." + new string('0', Math.Min(decimals, 14)),
+        };
+        return v.ToString(mantissa + "E+0", Nfi).Replace("E", "e");
+    }
+
     /// <summary>Formats a value as expression characters, e.g. "−1250.5".</summary>
     public static string ToPlain(decimal v, int maxDecimals = 12)
     {
@@ -34,7 +60,7 @@ public static class NumberFormatter
         return s;
     }
 
-    /// <summary>Formats an internal expression for display (culture decimal point, optional digit grouping).</summary>
+    /// <summary>Formats an internal expression for display (culture decimal point, digit grouping, readable symbols).</summary>
     public static string FormatExpression(string expr, bool grouping)
     {
         if (string.IsNullOrEmpty(expr)) return "";
@@ -55,9 +81,23 @@ public static class NumberFormatter
                 sb.Append(ip);
                 if (dot >= 0) sb.Append(nfi.NumberDecimalSeparator).Append(num[(dot + 1)..]);
             }
+            else if (ExpressionEditor.IsLetter(c))
+            {
+                int start = i;
+                while (i < expr.Length && ExpressionEditor.IsLetter(expr[i])) i++;
+                string name = expr[start..i];
+                sb.Append(FunctionDisplayNames.TryGetValue(name, out var display) ? display : name);
+            }
             else
             {
-                sb.Append(c);
+                sb.Append(c switch
+                {
+                    CalcEngine.Euler => "e",
+                    CalcEngine.YRoot => " yroot ",
+                    CalcEngine.Mod => " mod ",
+                    CalcEngine.LogBase => " log base ",
+                    _ => c.ToString(),
+                });
                 i++;
             }
         }

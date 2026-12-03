@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Numerics;
 
 namespace MultiScreenCalc.Core;
 
@@ -8,9 +10,31 @@ public sealed class CalcException : Exception
     public CalcException(string message) : base(message) { }
 }
 
+public enum AngleMode
+{
+    Deg,
+    Rad,
+    Grad,
+}
+
 /// <summary>
-/// Parses and evaluates calculator expressions with decimal arithmetic (so 0.1 + 0.2 is exactly 0.3).
-/// Supported: + − × ÷, parentheses, unary minus, postfix % and ², prefix √, implicit multiplication.
+/// The result of evaluating an expression. <see cref="Exact"/> is set for normal (decimal) results; results too
+/// large or small for decimal fall back to floating point and only have <see cref="Approx"/>.
+/// </summary>
+public readonly record struct CalcResult(decimal? Exact, double Approx, string? Error)
+{
+    public bool Ok => Error == null;
+    public bool IsWide => Error == null && Exact == null;
+}
+
+/// <summary>
+/// Parses and evaluates calculator expressions.
+/// Everyday arithmetic uses decimal (so 0.1 + 0.2 is exactly 0.3); if a result doesn't fit in decimal the whole
+/// expression is re-evaluated in floating point. Scientific functions are computed in floating point and rounded
+/// to 15 significant digits, so sin(30°) is exactly 0.5.
+///
+/// Internal symbols: + − × ÷ ( ) % ² ³ ! √ ∛ ^ (power) ʸ (y-th root) ⨸ (mod) ℓ (log base) π ℯ, and lowercase
+/// function names followed by "(", e.g. sin( asin( sinh( log( ln( abs( floor( ceil(.
 /// Percent follows the usual calculator rule: "a + b%" adds b percent of a; elsewhere b% means b/100.
 /// </summary>
 public static class CalcEngine
@@ -20,17 +44,41 @@ public static class CalcEngine
     public const char Times = '×';
     public const char Divide = '÷';
     public const char Root = '√';
+    public const char CubeRoot = '∛';
     public const char Squared = '²';
+    public const char Cubed = '³';
+    public const char Factorial = '!';
     public const char Percent = '%';
+    public const char Power = '^';
+    public const char YRoot = 'ʸ';
+    public const char Mod = '⨸';
+    public const char LogBase = 'ℓ';
+    public const char Pi = 'π';
+    public const char Euler = 'ℯ';
 
-    private const string TrailingIncomplete = "+−×÷√(";
+    /// <summary>Angle unit for trigonometry (set from the app's settings).</summary>
+    public static AngleMode Angle { get; set; } = AngleMode.Deg;
+
+    public static readonly HashSet<string> Functions = new(StringComparer.Ordinal)
+    {
+        "sin", "cos", "tan", "sec", "csc", "cot",
+        "asin", "acos", "atan", "asec", "acsc", "acot",
+        "sinh", "cosh", "tanh", "sech", "csch", "coth",
+        "asinh", "acosh", "atanh", "asech", "acsch", "acoth",
+        "log", "ln", "abs", "floor", "ceil",
+    };
+
+    private const string TrailingIncomplete = "+−×÷√∛(^ʸ⨸ℓ";
+
+    private static bool IsDigit(char c) => c >= '0' && c <= '9';
+    private static bool IsLetter(char c) => c >= 'a' && c <= 'z';
 
     /// <summary>Removes dangling operators and closes open parentheses so a half-typed expression can be previewed.</summary>
     public static string PrepareForEval(string expr)
     {
         if (string.IsNullOrEmpty(expr)) return "";
         string s = expr;
-        while (s.Length > 0 && TrailingIncomplete.IndexOf(s[^1]) >= 0) s = s[..^1];
+        while (s.Length > 0 && (TrailingIncomplete.IndexOf(s[^1]) >= 0 || IsLetter(s[^1]))) s = s[..^1];
         int depth = 0;
         foreach (char c in s)
         {
@@ -41,22 +89,39 @@ public static class CalcEngine
         return s;
     }
 
-    public static bool TryEvaluate(string expr, out decimal value, out string? error)
+    public static CalcResult Evaluate(string expr, AngleMode? angle = null)
     {
-        value = 0m;
-        error = null;
-        if (string.IsNullOrEmpty(expr)) return true;
+        var mode = angle ?? Angle;
+        if (string.IsNullOrEmpty(expr)) return new(0m, 0, null);
         try
         {
-            value = new Parser(expr).Run();
-            return true;
+            decimal v = new Parser<decimal>(expr, mode).Run();
+            return new(v, (double)v, null);
         }
-        catch (DivideByZeroException) { error = "Cannot divide by zero"; }
-        catch (OverflowException) { error = "Overflow"; }
-        catch (CalcException ex) { error = ex.Message; }
-        return false;
+        catch (OverflowException) { /* too big for decimal: try floating point below */ }
+        catch (DivideByZeroException) { return new(null, 0, "Cannot divide by zero"); }
+        catch (CalcException ex) { return new(null, 0, ex.Message); }
+
+        try
+        {
+            double d = new Parser<double>(expr, mode).Run();
+            return double.IsFinite(d) ? new(null, d, null) : new(null, 0, "Overflow");
+        }
+        catch (OverflowException) { return new(null, 0, "Overflow"); }
+        catch (DivideByZeroException) { return new(null, 0, "Cannot divide by zero"); }
+        catch (CalcException ex) { return new(null, 0, ex.Message); }
     }
 
+    /// <summary>Decimal-only evaluation (results that only fit in floating point count as "Overflow").</summary>
+    public static bool TryEvaluate(string expr, out decimal value, out string? error)
+    {
+        var r = Evaluate(expr);
+        value = r.Exact ?? 0m;
+        error = r.Error ?? (r.Exact == null ? "Overflow" : null);
+        return r.Exact.HasValue && r.Error == null;
+    }
+
+    /// <summary>Square root of a decimal, refined with Newton's method to full decimal precision.</summary>
     public static decimal Sqrt(decimal n)
     {
         if (n < 0) throw new CalcException("Invalid input");
@@ -72,34 +137,55 @@ public static class CalcEngine
         return x;
     }
 
-    private static bool IsDigit(char c) => c >= '0' && c <= '9';
-
-    private sealed class Parser
+    /// <summary>Rounds a floating-point result to 15 significant digits and snaps tiny values to 0.</summary>
+    private static double Clean(double r)
     {
+        if (double.IsNaN(r) || double.IsInfinity(r)) return r;
+        if (Math.Abs(r) < 1e-15) return 0;
+        return double.Parse(r.ToString("G15", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+    }
+
+    private sealed class Parser<T> where T : IFloatingPoint<T>
+    {
+        private static readonly T Hundred = T.CreateChecked(100);
+        private static readonly T PiValue = typeof(T) == typeof(decimal) ? (T)(object)3.1415926535897932384626433833m : T.CreateChecked(Math.PI);
+        private static readonly T EValue = typeof(T) == typeof(decimal) ? (T)(object)2.7182818284590452353602874714m : T.CreateChecked(Math.E);
+
         private readonly string _s;
+        private readonly AngleMode _angle;
         private int _i;
 
-        public Parser(string s) { _s = s; }
+        public Parser(string s, AngleMode angle)
+        {
+            _s = s;
+            _angle = angle;
+        }
 
         private char Peek => _i < _s.Length ? _s[_i] : '\0';
 
-        public decimal Run()
+        public T Run()
         {
-            decimal v = ParseExpression();
+            T v = ParseExpression();
             if (_i < _s.Length) throw new CalcException("Invalid expression");
             return v;
         }
 
-        private decimal ParseExpression()
+        private static T Check(T v)
+        {
+            if (!T.IsFinite(v)) throw new OverflowException();
+            return v;
+        }
+
+        private T ParseExpression()
         {
             var (first, firstPct) = ParseTerm();
-            decimal acc = firstPct ? first / 100m : first;
+            T acc = firstPct ? first / Hundred : first;
             while (Peek == Plus || Peek == Minus)
             {
                 char op = _s[_i++];
                 var (rhs, pct) = ParseTerm();
-                decimal r = pct ? acc * rhs / 100m : rhs;
-                acc = op == Plus ? acc + r : acc - r;
+                T r = pct ? acc * rhs / Hundred : rhs;
+                acc = Check(op == Plus ? acc + r : acc - r);
             }
             return acc;
         }
@@ -107,32 +193,33 @@ public static class CalcEngine
         private bool AtTermContinuation()
         {
             char c = Peek;
-            return c == Times || c == Divide || c == '(' || c == Root || IsDigit(c) || c == '.';
+            return c == Times || c == Divide || c == Mod || c == '(' || c == Root || c == CubeRoot
+                   || c == Pi || c == Euler || IsDigit(c) || c == '.' || IsLetter(c);
         }
 
-        private (decimal Value, bool Percent) ParseTerm()
+        private (T Value, bool Percent) ParseTerm()
         {
             var (f, pct) = ParseUnary();
             if (!AtTermContinuation()) return (f, pct);
-            decimal acc = pct ? f / 100m : f;
+            T acc = pct ? f / Hundred : f;
             while (AtTermContinuation())
             {
                 char op = Peek;
-                if (op == Times || op == Divide) _i++;
-                else op = Times; // implicit multiplication, e.g. 2(3) or 2√9
+                if (op == Times || op == Divide || op == Mod) _i++;
+                else op = Times; // implicit multiplication, e.g. 2(3), 2π, 2√9
                 var (g, gp) = ParseUnary();
-                if (gp) g /= 100m;
-                if (op == Times) acc *= g;
+                if (gp) g /= Hundred;
+                if (op == Times) acc = Check(acc * g);
                 else
                 {
-                    if (g == 0m) throw new DivideByZeroException();
-                    acc /= g;
+                    if (T.IsZero(g)) throw new DivideByZeroException();
+                    acc = Check(op == Divide ? acc / g : acc % g);
                 }
             }
             return (acc, false);
         }
 
-        private (decimal Value, bool Percent) ParseUnary()
+        private (T Value, bool Percent) ParseUnary()
         {
             if (Peek == Minus)
             {
@@ -145,54 +232,230 @@ public static class CalcEngine
                 _i++;
                 return ParseUnary();
             }
-            return ParsePostfix();
+            return ParsePower();
         }
 
-        private (decimal Value, bool Percent) ParsePostfix()
+        /// <summary>x^y, x yroot y, x log-base y. Right-associative and tighter than unary minus (−2^2 = −4).</summary>
+        private (T Value, bool Percent) ParsePower()
         {
-            decimal v = ParsePrimary();
+            var (v, pct) = ParsePostfix();
+            if (Peek != Power && Peek != YRoot && Peek != LogBase) return (v, pct);
+            if (pct) v /= Hundred;
+            char op = _s[_i++];
+            var (rhs, rp) = ParseUnary();
+            if (rp) rhs /= Hundred;
+            T result = op == Power ? Pow(v, rhs) : op == YRoot ? NthRoot(v, rhs) : Log(v, rhs);
+            return (result, false);
+        }
+
+        private (T Value, bool Percent) ParsePostfix()
+        {
+            T v = ParsePrimary();
             bool pct = false;
-            while (Peek == Squared || Peek == Percent)
+            while (Peek == Squared || Peek == Cubed || Peek == Factorial || Peek == Percent)
             {
-                if (pct) { v /= 100m; pct = false; }
-                if (_s[_i] == Squared) v *= v;
+                if (pct) { v /= Hundred; pct = false; }
+                char c = _s[_i++];
+                if (c == Squared) v = Check(v * v);
+                else if (c == Cubed) v = Check(v * v * v);
+                else if (c == Factorial) v = Fact(v);
                 else pct = true;
-                _i++;
             }
             return (v, pct);
         }
 
-        private decimal ParsePrimary()
+        private T ParsePrimary()
         {
             char c = Peek;
             if (c == '(')
             {
                 _i++;
-                decimal v = ParseExpression();
+                T v = ParseExpression();
                 if (Peek == ')') _i++;
                 else if (_i < _s.Length) throw new CalcException("Invalid expression");
                 return v;
             }
-            if (c == Root)
+            if (c == Root || c == CubeRoot)
             {
                 _i++;
                 var (v, p) = ParsePostfix();
-                if (p) v /= 100m;
-                if (v < 0) throw new CalcException("Invalid input");
-                return Sqrt(v);
+                if (p) v /= Hundred;
+                return c == Root ? SquareRoot(v) : FromDouble(Math.Cbrt(D(v)));
+            }
+            if (c == Pi) { _i++; return PiValue; }
+            if (c == Euler) { _i++; return EValue; }
+            if (IsLetter(c))
+            {
+                int start = _i;
+                while (_i < _s.Length && IsLetter(_s[_i])) _i++;
+                string name = _s[start.._i];
+                if (!Functions.Contains(name) || Peek != '(') throw new CalcException("Invalid expression");
+                _i++;
+                T arg = ParseExpression();
+                if (Peek == ')') _i++;
+                else if (_i < _s.Length) throw new CalcException("Invalid expression");
+                return Apply(name, arg);
             }
             if (IsDigit(c) || c == '.')
             {
                 int start = _i;
                 while (_i < _s.Length && (IsDigit(_s[_i]) || _s[_i] == '.')) _i++;
                 string tok = _s[start.._i];
-                if (tok == ".") return 0m;
-                if (!decimal.TryParse(tok, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal d))
-                    throw new CalcException(tok.IndexOf('.') != tok.LastIndexOf('.') ? "Invalid number" : "Number too large");
-                return d;
+                if (tok == ".") return T.Zero;
+                if (tok.IndexOf('.') != tok.LastIndexOf('.')) throw new CalcException("Invalid number");
+                return T.Parse(tok, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture); // decimal overflow → float retry
             }
             if (c == '\0') throw new CalcException("Incomplete expression");
             throw new CalcException("Invalid expression");
+        }
+
+        // ----- math helpers -----
+
+        private static double D(T v) => double.CreateChecked(v);
+
+        private static T FromDouble(double d)
+        {
+            if (double.IsNaN(d)) throw new CalcException("Invalid input");
+            if (double.IsInfinity(d)) throw new OverflowException();
+            return T.CreateChecked(Clean(d));
+        }
+
+        private static T SquareRoot(T v)
+        {
+            if (T.IsNegative(v)) throw new CalcException("Invalid input");
+            if (typeof(T) == typeof(decimal)) return (T)(object)CalcEngine.Sqrt((decimal)(object)v);
+            return FromDouble(Math.Sqrt(D(v)));
+        }
+
+        private static T Pow(T x, T y)
+        {
+            // Whole-number exponents are computed exactly by repeated squaring.
+            if (T.IsInteger(y) && T.Abs(y) <= T.CreateChecked(4096))
+            {
+                int n = int.CreateChecked(y);
+                if (n == 0) return T.One;
+                if (T.IsZero(x) && n < 0) throw new DivideByZeroException();
+                T result = T.One, b = x;
+                int k = Math.Abs(n);
+                while (k > 0)
+                {
+                    if ((k & 1) == 1) result = Check(result * b);
+                    k >>= 1;
+                    if (k > 0) b = Check(b * b);
+                }
+                return n < 0 ? Check(T.One / result) : result;
+            }
+            if (T.IsNegative(x)) throw new CalcException("Invalid input");
+            return FromDouble(Math.Pow(D(x), D(y)));
+        }
+
+        /// <summary>The y-th root of x (odd roots of negative numbers are allowed).</summary>
+        private static T NthRoot(T x, T y)
+        {
+            if (T.IsZero(y)) throw new CalcException("Invalid input");
+            double dx = D(x), dy = D(y);
+            if (dx < 0)
+            {
+                if (T.IsInteger(y) && T.IsOddInteger(y)) return FromDouble(-Math.Pow(-dx, 1 / dy));
+                throw new CalcException("Invalid input");
+            }
+            return FromDouble(Math.Pow(dx, 1 / dy));
+        }
+
+        /// <summary>Logarithm of x to base b.</summary>
+        private static T Log(T x, T b)
+        {
+            double dx = D(x), db = D(b);
+            if (dx <= 0 || db <= 0 || db == 1) throw new CalcException("Invalid input");
+            return FromDouble(Math.Log(dx) / Math.Log(db));
+        }
+
+        private static T Fact(T v)
+        {
+            if (!T.IsInteger(v) || T.IsNegative(v)) throw new CalcException("Invalid input");
+            if (v > T.CreateChecked(3000)) throw new OverflowException();
+            int n = int.CreateChecked(v);
+            T result = T.One;
+            for (int i = 2; i <= n; i++) result = Check(result * T.CreateChecked(i));
+            return result;
+        }
+
+        private T Apply(string name, T x)
+        {
+            switch (name)
+            {
+                case "abs": return T.Abs(x);
+                case "floor": return T.Floor(x);
+                case "ceil": return T.Ceiling(x);
+                case "log":
+                case "ln":
+                    if (!T.IsPositive(x) || T.IsZero(x)) throw new CalcException("Invalid input");
+                    return FromDouble(name == "log" ? Math.Log10(D(x)) : Math.Log(D(x)));
+            }
+            double a = D(x);
+            double r = name switch
+            {
+                "sin" => Trig(a, 0),
+                "cos" => Trig(a, 1),
+                "tan" => Trig(a, 2),
+                "sec" => Reciprocal(Trig(a, 1)),
+                "csc" => Reciprocal(Trig(a, 0)),
+                "cot" => Reciprocal(Trig(a, 2)),
+                "asin" => FromRadians(Math.Asin(a)),
+                "acos" => FromRadians(Math.Acos(a)),
+                "atan" => FromRadians(Math.Atan(a)),
+                "asec" => FromRadians(Math.Acos(Reciprocal(a))),
+                "acsc" => FromRadians(Math.Asin(Reciprocal(a))),
+                "acot" => FromRadians(Math.Atan(Reciprocal(a))),
+                "sinh" => Math.Sinh(a),
+                "cosh" => Math.Cosh(a),
+                "tanh" => Math.Tanh(a),
+                "sech" => 1 / Math.Cosh(a),
+                "csch" => Reciprocal(Math.Sinh(a)),
+                "coth" => Reciprocal(Math.Tanh(a)),
+                "asinh" => Math.Asinh(a),
+                "acosh" => Math.Acosh(a),
+                "atanh" => Math.Atanh(a),
+                "asech" => Math.Acosh(Reciprocal(a)),
+                "acsch" => Math.Asinh(Reciprocal(a)),
+                "acoth" => Math.Atanh(Reciprocal(a)),
+                _ => throw new CalcException("Invalid expression"),
+            };
+            return FromDouble(r);
+        }
+
+        private static double Reciprocal(double d)
+        {
+            if (d == 0) throw new CalcException("Invalid input");
+            return 1 / d;
+        }
+
+        private double FromRadians(double r) => _angle switch
+        {
+            AngleMode.Deg => r * 180 / Math.PI,
+            AngleMode.Grad => r * 200 / Math.PI,
+            _ => r,
+        };
+
+        /// <summary>sin (0), cos (1) or tan (2); exact at multiples of 90° so cos(90°) is 0 and tan(90°) is invalid.</summary>
+        private double Trig(double a, int kind)
+        {
+            double degrees = _angle switch { AngleMode.Deg => a, AngleMode.Grad => a * 0.9, _ => double.NaN };
+            if (!double.IsNaN(degrees) && Math.Abs(degrees / 90 - Math.Round(degrees / 90)) < 1e-12)
+            {
+                long q = (long)Math.Round(degrees / 90);
+                int k = (int)(((q % 4) + 4) % 4);
+                return kind switch
+                {
+                    0 => new[] { 0, 1, 0, -1 }[k],
+                    1 => new[] { 1, 0, -1, 0 }[k],
+                    _ => k % 2 == 0 ? 0 : throw new CalcException("Invalid input"),
+                };
+            }
+            double rad = _angle switch { AngleMode.Deg => a * Math.PI / 180, AngleMode.Grad => a * Math.PI / 200, _ => a };
+            double r = kind switch { 0 => Math.Sin(rad), 1 => Math.Cos(rad), _ => Math.Tan(rad) };
+            if (kind == 2 && Math.Abs(r) > 1e15) throw new CalcException("Invalid input");
+            return r;
         }
     }
 }

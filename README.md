@@ -33,6 +33,7 @@ Both include .NET, so nothing else needs to be installed. Requires 64-bit Window
 | **Σ total** | The status row shows the total of all screens; click it to insert the total. Right-click a screen → "Include in total" to leave it out. |
 | **Use one screen's result in another** | Ctrl+click a screen (or right-click → Use in…) to drop its value into the active screen. |
 | **Memory** | MC, MR, M+, M−, MS (shared by all screens). MC and MR are greyed out until memory holds a value. |
+| **Scientific mode** | ☰ → Scientific (Alt+2) switches to a scientific keypad modelled on the Windows Calculator: 2nd, π, e, x², x³, 1/x, \|x\|, exp, mod, √x, ∛x, n!, xʸ, ʸ√x, 10ˣ, 2ˣ, eˣ, log, logᵧx, ln, plus a Trigonometry menu (sin, cos, tan, sec, csc, cot with inverse and hyperbolic versions) and a Function menu (\|x\|, floor, ceiling, random). DEG/RAD/GRAD sets the angle unit and F-E shows results in e-notation. Everyday arithmetic stays exact; answers too large for that (like 30!) switch to floating point instead of failing. ☰ → Standard (Alt+1) switches back. |
 | **Keypad** | Laid out like the Windows 11 Calculator (% CE C ⌫ / ¹⁄x x² ²√x ÷ / digits / ± 0 . =), with "=" in your Windows accent color, plus ( ) on the memory row. Results use exact decimal math (0.1 + 0.2 = 0.3). |
 | **Decimals** | The `Dec` chip switches between Auto, 0–8 places (default 2). Thousands separators can be toggled. |
 | **Export** | Copy all screens or the tape as text (Ctrl+Shift+C), or export to CSV (☰ → Copy & export). |

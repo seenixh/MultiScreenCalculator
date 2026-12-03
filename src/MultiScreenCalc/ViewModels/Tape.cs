@@ -40,7 +40,8 @@ public static class TapeBuilder
         {
             if (c == '(') depth++;
             else if (c == ')') depth--;
-            bool binary = depth == 0 && ExpressionEditor.IsOperator(c) && ExpressionEditor.EndsWithOperand(sb.ToString());
+            // Only + − × ÷ start a new tape line; powers, roots and mod stay together with their operands.
+            bool binary = depth == 0 && "+−×÷".IndexOf(c) >= 0 && ExpressionEditor.EndsWithOperand(sb.ToString());
             if (binary)
             {
                 parts.Add((sb.ToString(), c));
@@ -83,7 +84,9 @@ public static class TapeBuilder
         foreach (var h in s.History.Skip(System.Math.Max(0, s.History.Count - MaxCalculations)))
         {
             if (lines.Count > 0) lines.Add(new TapeLine { Kind = TapeKind.Gap });
-            lines.AddRange(Calculation(vm, h.Expression, true, h, h.Result, vm.Format(h.Result)));
+            lines.AddRange(h.Approx is double wide
+                ? Calculation(vm, h.Expression, true, h, null, vm.FormatWide(wide))
+                : Calculation(vm, h.Expression, true, h, h.Result, vm.Format(h.Result)));
         }
         if (!s.JustEvaluated && s.Expression.Length > 0)
         {

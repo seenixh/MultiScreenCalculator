@@ -45,6 +45,7 @@ public sealed class MainViewModel : ObservableObject
     public MainViewModel(AppSettings settings)
     {
         Settings = settings;
+        CalcEngine.Angle = ParseAngle(settings.AngleMode);
         var first = CreateScreen(NextDefaultName());
         Screens.Add(first);
         SetActive(first);
@@ -72,6 +73,8 @@ public sealed class MainViewModel : ObservableObject
     public decimal Memory => _memory;
     public string MemoryText => Format(_memory);
     public decimal TotalValue { get; private set; }
+    /// <summary>True when the total includes a result too large for exact decimal.</summary>
+    public bool TotalIsWide { get; private set; }
     public string TotalText { get; private set; } = "0";
     public string TotalTooltip { get; private set; } = "";
     public string DecimalsText => Settings.DecimalPlaces < 0 ? "Auto" : Settings.DecimalPlaces == 0 ? "0" : "0." + new string('0', Settings.DecimalPlaces);
@@ -204,7 +207,14 @@ public sealed class MainViewModel : ObservableObject
         SettingsChanged?.Invoke();
     }
 
-    public string Format(decimal v) => NumberFormatter.FormatResult(v, Settings.DecimalPlaces, Settings.UseGrouping);
+    /// <summary>F-E (e-notation) only applies on the scientific keypad, like the Windows Calculator.</summary>
+    private bool UseENotation => Settings.ScientificNotation && Settings.Mode == "Scientific";
+
+    public string Format(decimal v) =>
+        NumberFormatter.FormatResult(v, Settings.DecimalPlaces, Settings.UseGrouping, UseENotation);
+
+    /// <summary>Formats a result too large for exact decimal (always e-notation).</summary>
+    public string FormatWide(double v) => NumberFormatter.FormatScientific(v, Settings.DecimalPlaces);
     public string FormatExpr(string e) => NumberFormatter.FormatExpression(e, Settings.UseGrouping);
 
     /// <summary>Sizes the screen text to the height each screen gets (screens shrink as more are added).</summary>
@@ -259,6 +269,26 @@ public sealed class MainViewModel : ObservableObject
             case "MS": MemoryStore(); break;
             case "M+": MemoryAdd(1); break;
             case "M−": MemoryAdd(-1); break;
+
+            // ----- scientific keys -----
+            case "pi": Apply(s, e => ExpressionEditor.AppendConstant(e, CalcEngine.Pi), EditMode.New); break;
+            case "euler": Apply(s, e => ExpressionEditor.AppendConstant(e, CalcEngine.Euler), EditMode.New); break;
+            case "cube": Apply(s, ExpressionEditor.Cube, EditMode.ContinueWrap); break;
+            case "fact": Apply(s, ExpressionEditor.Factorial, EditMode.ContinueWrap); break;
+            case "cbrt": Apply(s, ExpressionEditor.CubeRoot, EditMode.ContinueWrap); break;
+            case "pow": Apply(s, e => ExpressionEditor.AppendOperator(e, CalcEngine.Power), EditMode.ContinueWrap); break;
+            case "yroot": Apply(s, e => ExpressionEditor.AppendOperator(e, CalcEngine.YRoot), EditMode.ContinueWrap); break;
+            case "mod": Apply(s, e => ExpressionEditor.AppendOperator(e, CalcEngine.Mod), EditMode.ContinueWrap); break;
+            case "logbase": Apply(s, e => ExpressionEditor.AppendOperator(e, CalcEngine.LogBase), EditMode.ContinueWrap); break;
+            case "exp": Apply(s, ExpressionEditor.AppendExp, EditMode.ContinueWrap); break;
+            case "pow10": Apply(s, e => ExpressionEditor.PowerOf(e, "10"), EditMode.ContinueWrap); break;
+            case "pow2": Apply(s, e => ExpressionEditor.PowerOf(e, "2"), EditMode.ContinueWrap); break;
+            case "powe": Apply(s, e => ExpressionEditor.PowerOf(e, CalcEngine.Euler.ToString()), EditMode.ContinueWrap); break;
+            case "rand": InsertValue(s, Math.Round((decimal)Random.Shared.NextDouble(), 12)); break;
+            default:
+                if (CalcEngine.Functions.Contains(key))
+                    Apply(s, e => ExpressionEditor.InsertFunction(e, key), EditMode.ContinueWrap);
+                break;
         }
     }
 
@@ -318,11 +348,17 @@ public sealed class MainViewModel : ObservableObject
         string prepared = CalcEngine.PrepareForEval(s.Expression);
         if (prepared.Length == 0) return;
         PushUndo();
-        bool ok = CalcEngine.TryEvaluate(prepared, out decimal v, out _);
+        var result = CalcEngine.Evaluate(prepared);
         s.SetExpression(prepared, true);
-        if (ok)
+        if (result.Ok)
         {
-            s.History.Add(new HistoryItem { Expression = prepared, Result = v, Time = DateTime.Now });
+            s.History.Add(new HistoryItem
+            {
+                Expression = prepared,
+                Result = result.Exact ?? 0m,
+                Approx = result.Exact.HasValue ? null : result.Approx,
+                Time = DateTime.Now,
+            });
             while (s.History.Count > MaxHistory) s.History.RemoveAt(0);
             if (Settings.NewScreenOnEquals && s == Screens[^1] && Screens.Count < MaxScreens)
             {
@@ -403,7 +439,11 @@ public sealed class MainViewModel : ObservableObject
         Toast($"Inserted {Format(v)} from “{source.Name}”");
     }
 
-    public void InsertTotal() => InsertValue(Active, TotalValue);
+    public void InsertTotal()
+    {
+        if (TotalIsWide) { Toast("The total is too large to insert."); return; }
+        InsertValue(Active, TotalValue);
+    }
 
     public void Paste(string text)
     {
@@ -649,17 +689,32 @@ public sealed class MainViewModel : ObservableObject
     {
         if (_loading) return;
         decimal sum = 0m;
+        double wideSum = 0;
         int count = 0;
         bool overflow = false;
         foreach (var s in Screens)
         {
-            if (!s.IncludeInTotal || s.Value is not decimal v) continue;
-            try { sum += v; }
-            catch (OverflowException) { overflow = true; break; }
-            count++;
+            if (!s.IncludeInTotal) continue;
+            if (s.Value is decimal v)
+            {
+                wideSum += (double)v;
+                if (!overflow)
+                {
+                    try { sum += v; }
+                    catch (OverflowException) { overflow = true; }
+                }
+                count++;
+            }
+            else if (s.WideValue is double w)
+            {
+                wideSum += w;
+                overflow = true; // too large for an exact total
+                count++;
+            }
         }
+        TotalIsWide = overflow;
         TotalValue = overflow ? 0m : sum;
-        TotalText = overflow ? "Overflow" : Format(sum);
+        TotalText = !overflow ? Format(sum) : double.IsFinite(wideSum) ? FormatWide(wideSum) : "Overflow";
         TotalTooltip = $"Total of {count} screen{(count == 1 ? "" : "s")} (Σ). Click to insert it into the active screen.";
         OnPropertyChanged(nameof(TotalValue));
         OnPropertyChanged(nameof(TotalText));
@@ -684,6 +739,36 @@ public sealed class MainViewModel : ObservableObject
     {
         Settings.NewScreenOnEquals = on;
         SettingsChanged?.Invoke();
+    }
+
+    public static AngleMode ParseAngle(string? value) => value switch
+    {
+        "Rad" => AngleMode.Rad,
+        "Grad" => AngleMode.Grad,
+        _ => AngleMode.Deg,
+    };
+
+    /// <summary>DEG → RAD → GRAD; recalculates every screen.</summary>
+    public void SetAngleMode(AngleMode mode)
+    {
+        Settings.AngleMode = mode.ToString();
+        CalcEngine.Angle = mode;
+        RefreshAll();
+    }
+
+    /// <summary>F-E: show results in e-notation.</summary>
+    public void SetScientificNotation(bool on)
+    {
+        Settings.ScientificNotation = on;
+        RefreshAll();
+    }
+
+    /// <summary>"Standard" or "Scientific" keypad (affects whether F-E applies).</summary>
+    public void SetMode(string mode)
+    {
+        if (Settings.Mode == mode) return;
+        Settings.Mode = mode;
+        RefreshAll();
     }
 
     private void RefreshAll()

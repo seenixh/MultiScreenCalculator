@@ -41,6 +41,15 @@ public sealed class HelpWindow : Window
             ("Right-click the tape", "Change the tape's text color and size, or move it to the other side"),
             ("Drag the tape's edge", "Drag the window edge on the tape's side to resize only the tape"),
         }),
+        ("Scientific mode", new[]
+        {
+            ("Alt+1 / Alt+2", "Standard / Scientific keypad (also ☰ → Standard / Scientific)"),
+            ("^   !", "Power, factorial"),
+            ("S  O  T", "sin, cos, tan (scientific keypad)"),
+            ("L  N  P  |", "log, ln, π, absolute value (scientific keypad)"),
+            ("2nd", "Switches keys to x³, ∛x, ʸ√x, 2ˣ, logᵧx, eˣ"),
+            ("DEG / F-E", "Angle unit (degrees, radians, gradians) / results in e-notation"),
+        }),
         ("Memory", new[]
         {
             ("Ctrl+M   Ctrl+R", "Store (MS) / recall (MR)"),

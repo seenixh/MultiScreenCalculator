@@ -90,7 +90,10 @@ public sealed class ScreenViewModel : ObservableObject
     public string ExpressionText { get; private set; } = "";
     public string ResultText { get; private set; } = "0";
     public bool HasError { get; private set; }
+    /// <summary>The exact result, or null if there is an error or the result is too large (see <see cref="WideValue"/>).</summary>
     public decimal? Value { get; private set; } = 0m;
+    /// <summary>Floating-point result for answers too large for exact decimal (e.g. 30!), otherwise null.</summary>
+    public double? WideValue { get; private set; }
 
     public Brush BackgroundBrush { get; private set; } = Brushes.Gray;
     public Brush BorderBrush { get; private set; } = Brushes.Transparent;
@@ -112,13 +115,15 @@ public sealed class ScreenViewModel : ObservableObject
     public void Recalc()
     {
         string prepared = CalcEngine.PrepareForEval(Expression);
-        if (prepared.Length == 0)
+        var r = CalcEngine.Evaluate(prepared);
+        WideValue = null;
+        if (!r.Ok)
         {
-            Value = 0m;
-            HasError = false;
-            ResultText = _owner.Format(0m);
+            Value = null;
+            HasError = true;
+            ResultText = r.Error ?? "Error";
         }
-        else if (CalcEngine.TryEvaluate(prepared, out decimal v, out string? err))
+        else if (r.Exact is decimal v)
         {
             Value = v;
             HasError = false;
@@ -127,11 +132,13 @@ public sealed class ScreenViewModel : ObservableObject
         else
         {
             Value = null;
-            HasError = true;
-            ResultText = err ?? "Error";
+            WideValue = r.Approx;
+            HasError = false;
+            ResultText = _owner.FormatWide(r.Approx);
         }
         ExpressionText = Expression.Length == 0 ? "" : _owner.FormatExpr(Expression) + (JustEvaluated ? " =" : "");
         OnPropertyChanged(nameof(Value));
+        OnPropertyChanged(nameof(WideValue));
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(ResultText));
         OnPropertyChanged(nameof(ExpressionText));
@@ -222,6 +229,7 @@ public sealed class ScreenViewModel : ObservableObject
                 {
                     Expression = ExpressionEditor.Clean(h.Expression, MainViewModel.MaxExpressionLength),
                     Result = h.Result,
+                    Approx = h.Approx,
                     Time = h.Time,
                 });
             }
