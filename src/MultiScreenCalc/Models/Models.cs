@@ -71,6 +71,8 @@ public sealed class AppSettings
     public bool KeyGrowBold { get; set; }
     /// <summary>Smoothly animate the size change (otherwise it snaps).</summary>
     public bool KeyGrowAnimate { get; set; } = true;
+    /// <summary>Look for a newer release on GitHub when the app starts.</summary>
+    public bool CheckForUpdates { get; set; } = true;
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WindowWidth { get; set; }

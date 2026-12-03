@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -259,6 +259,31 @@ internal static class SelfTest
             Check("colors reset", cs.HasCustomColors, false);
             cvm.Undo();
             Check("colors reset undo", cvm.Active.DigitsColor, "#FF6B6B");
+
+            // ---- Updater: release parsing ----
+            Check("ver v-prefix", Releases.ParseVersion("v1.2.3")?.ToString(), "1.2.3");
+            Check("ver short", Releases.ParseVersion("1.2")?.ToString(), "1.2.0");
+            Check("ver suffix", Releases.ParseVersion("v2.0.1-beta")?.ToString(), "2.0.1");
+            Check("ver junk", Releases.ParseVersion("latest"), null);
+            Check("newer", Releases.IsNewer(new Version(1, 1, 0), new Version(1, 0, 0, 0)), true);
+            Check("not newer same", Releases.IsNewer(new Version(1, 0), new Version(1, 0, 0, 5)), false);
+            Check("sha parse", Releases.ParseSha256("ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789  x.exe"),
+                  "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789");
+            Check("sha none", Releases.ParseSha256("nothing here"), null);
+            const string releaseJson = """
+                {"tag_name":"v1.2.0","name":"Multi-Screen Calculator 1.2.0","body":"Notes","html_url":"https://example/r",
+                 "draft":false,"prerelease":false,"assets":[
+                   {"name":"MultiScreenCalc.exe","browser_download_url":"https://example/a","size":10},
+                   {"name":"MultiScreenCalculator-Setup-1.2.0.exe","browser_download_url":"https://example/b","size":20},
+                   {"name":"MultiScreenCalculator-Setup-1.2.0.exe.sha256","browser_download_url":"https://example/c","size":1}]}
+                """;
+            var rel = Releases.Parse(releaseJson)!;
+            Check("release version", rel.Version.ToString(), "1.2.0");
+            Check("release installer", rel.Installer?.Name, "MultiScreenCalculator-Setup-1.2.0.exe");
+            Check("release checksum", rel.Checksum?.Name, "MultiScreenCalculator-Setup-1.2.0.exe.sha256");
+            Check("notes plain text", Releases.NotesToPlainText("## Download\n\n| File | What |\n|---|---|\n| **a.exe** | Installer |\n\n- Uses [GitHub](https://x)\n"),
+                  "Download\n\n• a.exe — Installer\n\n• Uses GitHub");
+            Check("release prerelease skipped", Releases.Parse(releaseJson.Replace("\"prerelease\":false", "\"prerelease\":true")), null);
 
             // ---- Active screen highlight ----
             static string Bg(ScreenViewModel s) => ((System.Windows.Media.SolidColorBrush)s.BackgroundBrush).Color.ToString();

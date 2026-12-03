@@ -38,7 +38,7 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
-; Close a running copy before replacing it.
+; Close a running copy before replacing it (the in-app updater also closes the app itself first).
 CloseApplications=force
 RestartApplications=no
 ChangesAssociations=yes
@@ -66,7 +66,8 @@ Root: HKCU; Subkey: "Software\Classes\MultiScreenCalc.Session\DefaultIcon"; Valu
 Root: HKCU; Subkey: "Software\Classes\MultiScreenCalc.Session\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: fileassoc
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; Without "skipifsilent", this also runs after a silent update from the in-app updater, so the app comes straight back.
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM {#AppExe}"; Flags: runhidden; RunOnceId: "StopMultiScreenCalc"

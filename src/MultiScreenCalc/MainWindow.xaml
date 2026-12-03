@@ -183,6 +183,13 @@
                 <Button x:Name="MenuButton" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Content="&#xE700;"
                         ToolTip="Menu" Click="MenuButton_Click"/>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="UpdateButton" Style="{StaticResource AccentButton}" Margin="0,3,4,3" Padding="8,0" Visibility="Collapsed"
+                            Click="UpdateButton_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE896;" FontSize="11" VerticalAlignment="Center"/>
+                            <TextBlock Text="Update" Margin="5,0,0,0" FontSize="12" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                     <Button Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="Add a new screen (Ctrl+N)" Click="AddScreen_Click"/>
                     <Button Style="{StaticResource IconButton}" Content="&#xE74E;" ToolTip="Save session (Ctrl+S)" Click="Save_Click"/>
                     <Button x:Name="TapeButton" Style="{StaticResource IconButton}" Content="&#xE8FD;" ToolTip="Show or hide the tape (Ctrl+T)" Click="TapeToggle_Click"/>

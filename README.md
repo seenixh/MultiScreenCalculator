@@ -12,6 +12,8 @@ Download from the [latest release](https://github.com/seenixh/MultiScreenCalcula
 
 Both include .NET, so nothing else needs to be installed. Requires 64-bit Windows 10 or 11.
 
+**Updates:** the app checks this repository's releases when it starts. When a newer version exists, an **Update** button appears in the toolbar; it downloads the installer, verifies its SHA-256 checksum, installs, and reopens the calculator. You can also use ☰ → Options → Check for updates…, turn off the automatic check, or open the GitHub page from there. The check is an anonymous request to GitHub; nothing about you or your calculations is sent.
+
 ## Features
 
 | | |

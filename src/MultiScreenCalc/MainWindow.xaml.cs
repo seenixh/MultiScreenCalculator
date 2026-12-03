@@ -164,6 +164,7 @@ public partial class MainWindow : Window
             }
         }
         if (_firstRun) ShowToast("Tip: press F1 to see all keyboard shortcuts");
+        _ = CheckForUpdatesInBackgroundAsync();
     }
 
     private void OnContentRendered(object? sender, EventArgs e)
@@ -1411,6 +1412,10 @@ public partial class MainWindow : Window
         options.Items.Add(Item("Always on top", ToggleTopmost, "Ctrl+Shift+T", null, true, Topmost));
         options.Items.Add(BuildGlowMenu());
         options.Items.Add(BuildGrowMenu());
+        options.Items.Add(new Separator());
+        options.Items.Add(Item("GitHub page", () => UpdateService.OpenInBrowser(AppInfo.RepoUrl), null, ""));
+        options.Items.Add(Item("Check for updates…", () => _ = CheckForUpdatesNowAsync(), null, ""));
+        options.Items.Add(Item("Check for updates automatically", ToggleAutoUpdateCheck, null, null, true, _vm.Settings.CheckForUpdates));
         cm.Items.Add(options);
         cm.Items.Add(new Separator());
 
@@ -1638,6 +1643,81 @@ public partial class MainWindow : Window
         FocusRoot();
     }
 
+    // ===================== Updates =====================
+
+    private readonly UpdateService _updates = new();
+
+    /// <summary>Quietly checks GitHub a few seconds after start; shows the Update button if a newer release exists.</summary>
+    private async System.Threading.Tasks.Task CheckForUpdatesInBackgroundAsync()
+    {
+        if (!_vm.Settings.CheckForUpdates || _opts.NoSave || _opts.ScreenshotPath != null) return;
+        try
+        {
+            await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(3));
+            var result = await _updates.CheckAsync();
+            if (result.Outcome == UpdateCheckOutcome.UpdateAvailable && result.Release is { } release)
+            {
+                ShowUpdateButton(release);
+                ShowToast($"Version {release.Version.ToString(3)} is available — click Update to install it");
+            }
+        }
+        catch (Exception ex)
+        {
+            TryLog(ex);
+        }
+    }
+
+    private void ShowUpdateButton(ReleaseInfo release)
+    {
+        UpdateButton.ToolTip = $"Version {release.Version.ToString(3)} is available (you have {AppInfo.VersionText}). Click to install.";
+        UpdateButton.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updates.Available is { } release) ShowUpdateDialog(release);
+        else _ = CheckForUpdatesNowAsync();
+    }
+
+    /// <summary>"Check for updates…": always asks GitHub and reports the result.</summary>
+    private async System.Threading.Tasks.Task CheckForUpdatesNowAsync()
+    {
+        ShowToast("Checking for updates…");
+        var result = await _updates.CheckAsync();
+        switch (result.Outcome)
+        {
+            case UpdateCheckOutcome.UpdateAvailable when result.Release is { } release:
+                ShowUpdateButton(release);
+                ShowUpdateDialog(release);
+                break;
+            case UpdateCheckOutcome.UpToDate:
+                ShowToast($"You're up to date (version {AppInfo.VersionText})");
+                break;
+            case UpdateCheckOutcome.NoReleases:
+                ShowToast("No releases have been published yet");
+                break;
+            default:
+                ShowToast(result.Error ?? "Couldn't check for updates");
+                break;
+        }
+    }
+
+    private void ShowUpdateDialog(ReleaseInfo release)
+    {
+        EndRenameIfAny();
+        var dlg = new UpdateWindow(_updates, release) { Owner = this };
+        dlg.ShowDialog();
+        FocusRoot();
+        if (dlg.InstallerStarted) Close(); // saves everything; the installer replaces the app and starts it again
+    }
+
+    private void ToggleAutoUpdateCheck()
+    {
+        _vm.Settings.CheckForUpdates = !_vm.Settings.CheckForUpdates;
+        SaveSettings();
+        ShowToast(_vm.Settings.CheckForUpdates ? "Will check for updates when the app starts" : "Automatic update checks turned off");
+    }
+
     // ===================== Dialogs =====================
 
     private void ShowSessions()
@@ -1659,7 +1739,8 @@ public partial class MainWindow : Window
             $"Multi-Screen Calculator {typeof(App).Assembly.GetName().Version?.ToString(3)}\n\n" +
             "A standard calculator whose display can be split into several independent screens. " +
             "Name them, color them, reorder them, keep a tape, and save the whole workspace as a session.\n\n" +
-            "Your work is saved automatically. Saved sessions are kept in:\n" + Storage.SessionsDir,
+            "Your work is saved automatically. Saved sessions are kept in:\n" + Storage.SessionsDir + "\n\n" +
+            "GitHub (source code, releases, updates):\n" + AppInfo.RepoUrl,
             "About", MessageBoxButton.OK, MessageBoxImage.Information);
         FocusRoot();
     }

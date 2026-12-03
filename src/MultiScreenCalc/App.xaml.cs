@@ -1,3 +1,4 @@
+using System;
 using System.Windows;
 using System.Windows.Threading;
 using MultiScreenCalc.Services;
@@ -16,6 +17,17 @@ public partial class App : Application
         {
             int failures = SelfTest.Run(e.Args.Length > 1 ? e.Args[1] : "selftest.txt");
             Shutdown(failures == 0 ? 0 : 1);
+            return;
+        }
+
+        // Diagnostic: --update-check <out.txt> <pretend-version> [--download]
+        // Checks GitHub as if this were an older version; optionally downloads + verifies the installer (never runs it).
+        if (e.Args.Length > 0 && e.Args[0] == "--update-check")
+        {
+            string outPath = e.Args.Length > 1 ? e.Args[1] : "update-check.txt";
+            var pretend = Core.Releases.ParseVersion(e.Args.Length > 2 ? e.Args[2] : null) ?? AppInfo.Version;
+            bool download = Array.IndexOf(e.Args, "--download") >= 0;
+            Dispatcher.InvokeAsync(async () => Shutdown(await UpdateService.RunDiagnosticAsync(outPath, pretend, download)));
             return;
         }
 
