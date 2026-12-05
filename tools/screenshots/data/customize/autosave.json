@@ -1,0 +1,5 @@
+{"Version":1,"Name":"Shop till","ActiveIndex":1,"Screens":[
+ {"Name":"Morning sales","Color":"#1E3A5F","DigitsColor":"#9BD1FF","NameColor":"#FFC94D","Expression":"24.5+18+9.75+42","JustEvaluated":true,"History":[{"Expression":"24.5+18+9.75+42","Result":94.25,"Time":"2026-12-05T10:00:00"}]},
+ {"Name":"Afternoon sales","Color":"#203B2C","DigitsColor":"#9BE7C4","NameColor":"#FFC94D","Expression":"36+12.25+58.9+7.5","History":[{"Expression":"19.99+5.5","Result":25.49,"Time":"2026-12-05T10:00:00"}]},
+ {"Name":"Refunds","Color":"#4A2323","DigitsColor":"#FFB3B3","NameColor":"#FFC94D","Expression":"12.25+4.5","JustEvaluated":true,"IncludeInTotal":false}
+]}

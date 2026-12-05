@@ -1,0 +1,5 @@
+{"Version":1,"Name":"Functions","ActiveIndex":0,"Screens":[
+ {"Name":"Wave","Expression":"3×sin(ｘ)","JustEvaluated":false},
+ {"Name":"Parabola","Expression":"ｘ²÷4−6","JustEvaluated":false},
+ {"Name":"Line","Expression":"ｘ÷2+2","JustEvaluated":false}
+]}

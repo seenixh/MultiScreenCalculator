@@ -1,0 +1,11 @@
+{"Version":3,"CheckForUpdates":false,"Mode":"Standard","TapeSide":"Left","TapeTextColor":"#9BE7C4",
+ "HighlightBorder":"#FFC94D",
+ "KeyColors":{
+  "÷":{"Background":"#3355AA","Foreground":"#FFFFFF"},"×":{"Background":"#3355AA","Foreground":"#FFFFFF"},
+  "−":{"Background":"#3355AA","Foreground":"#FFFFFF"},"+":{"Background":"#3355AA","Foreground":"#FFFFFF"},
+  "=":{"Background":"#2F9E44","Foreground":"#FFFFFF"},
+  "C":{"Background":"#A33A3A","Foreground":"#FFFFFF"},"CE":{"Background":"#7A3030","Foreground":"#FFFFFF"},
+  "7":{"Foreground":"#FFC94D"},"8":{"Foreground":"#FFC94D"},"9":{"Foreground":"#FFC94D"},
+  "4":{"Foreground":"#FFC94D"},"5":{"Foreground":"#FFC94D"},"6":{"Foreground":"#FFC94D"},
+  "1":{"Foreground":"#FFC94D"},"2":{"Foreground":"#FFC94D"},"3":{"Foreground":"#FFC94D"},"0":{"Foreground":"#FFC94D"}
+ }}

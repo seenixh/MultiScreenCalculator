@@ -1,0 +1,8 @@
+{"Version":1,"Name":"December budget","ActiveIndex":3,"Screens":[
+ {"Name":"Rent + utilities","Color":"#2B5C9E","Expression":"1450+86.2+54.99+39.5","JustEvaluated":true,"History":[{"Expression":"1450+86.2+54.99+39.5","Result":1630.69,"Time":"2026-12-05T10:00:00"}]},
+ {"Name":"Groceries","Color":"#1F8A4C","Expression":"112.4+86.15+64.9+23.75","JustEvaluated":true,"History":[{"Expression":"112.4+86.15+64.9+23.75","Result":287.20,"Time":"2026-12-05T10:00:00"}]},
+ {"Name":"Car","Color":"#B7791F","Expression":"320+48.6+112","JustEvaluated":true,"History":[{"Expression":"320+48.6+112","Result":480.60,"Time":"2026-12-05T10:00:00"}]},
+ {"Name":"Holiday gifts","Color":"#B83232","Expression":"143.99+24.5+19.99","History":[{"Expression":"45+38.99+60","Result":143.99,"Time":"2026-12-05T10:00:00"}]},
+ {"Name":"Dinner out (split 4 ways)","Expression":"219.95÷4","JustEvaluated":true,"History":[{"Expression":"219.95÷4","Result":54.99,"Time":"2026-12-05T10:00:00"}]},
+ {"Name":"Monthly savings goal","Color":"#7B3FB5","Expression":"5000÷12","JustEvaluated":true,"IncludeInTotal":false,"History":[{"Expression":"5000÷12","Result":416.67,"Time":"2026-12-05T10:00:00"}]}
+]}

@@ -1,0 +1,7 @@
+{"Version":1,"Name":"Timesheet","ActiveIndex":1,"Screens":[
+ {"Name":"Half-marathon splits","Color":"#2B5C9E","Expression":"0:25:12+0:24:48+0:25:30+0:24:55","JustEvaluated":true},
+ {"Name":"Work week","Color":"#1F8A4C","Expression":"8:15+7:50+8:40+9:05+6:30","JustEvaluated":true},
+ {"Name":"Flight + layover","Color":"#B7791F","Expression":"5ʰ45ᵐ+1ʰ20ᵐ+3ʰ55ᵐ","JustEvaluated":true},
+ {"Name":"Movie marathon","Color":"#7B3FB5","Expression":"2:22×3","JustEvaluated":true},
+ {"Name":"Pace per km","Color":"#B83232","Expression":"1:40:25÷21.0975","JustEvaluated":true}
+]}

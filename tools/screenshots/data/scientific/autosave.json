@@ -1,0 +1,7 @@
+{"Version":1,"Name":"Homework","ActiveIndex":4,"Screens":[
+ {"Name":"Circle area (r = 4 cm)","Color":"#2B5C9E","Expression":"π×4²","JustEvaluated":true},
+ {"Name":"Hypotenuse of a 3-4 triangle","Color":"#1F8A4C","Expression":"√(3²+4²)","JustEvaluated":true},
+ {"Name":"Ramp height (12 m at 30°)","Color":"#B7791F","Expression":"12×sin(30)","JustEvaluated":true},
+ {"Name":"$2,500 at 4.5% for 10 years","Color":"#7B3FB5","Expression":"2500×1.045^10","JustEvaluated":true},
+ {"Name":"Carbon-14 mean life (years)","Color":"#B83232","Expression":"1÷ln(2)×5730","JustEvaluated":false}
+]}

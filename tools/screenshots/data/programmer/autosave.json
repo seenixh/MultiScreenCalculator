@@ -1,0 +1,6 @@
+{"Version":1,"Name":"Firmware","ActiveIndex":0,"Screens":[
+ {"Name":"Pack RGB color","Color":"#2B5C9E","Expression":"255«16∨136«8∨34","JustEvaluated":true},
+ {"Name":"Low byte of a word","Color":"#1F8A4C","Expression":"3735928559∧255","JustEvaluated":true},
+ {"Name":"Toggle bits","Color":"#B7791F","Expression":"43981⊕65535","JustEvaluated":true},
+ {"Name":"Page size","Color":"#7B3FB5","Expression":"1«12","JustEvaluated":true}
+]}

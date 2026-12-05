@@ -1,0 +1,4 @@
+{"Version":1,"Name":"Planning","ActiveIndex":0,"Screens":[
+ {"Name":"Days until the holidays","Color":"#2B5C9E","Expression":"286","JustEvaluated":false},
+ {"Name":"Savings per day","Color":"#1F8A4C","Expression":"1800÷286","JustEvaluated":true}
+]}

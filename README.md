@@ -3,6 +3,12 @@
 A standard calculator whose display can be **split into several independent screens**, each with its own
 calculation, so you can keep several sums going side by side (fuel, groceries, rent split…) in one window.
 
+<p align="center">
+  <img src="docs/screenshots/hero.png" width="540" alt="Six named, colored screens with separate calculations, a Σ total of all screens, and the tape for the active screen on the right">
+  <br>
+  <sub>Each screen has its own name, color and calculation. The tape tallies the active screen, and Σ adds up the screens.</sub>
+</p>
+
 ## Install
 
 Download from the [latest release](https://github.com/seenixh/MultiScreenCalculator/releases/latest):
@@ -13,6 +19,47 @@ Download from the [latest release](https://github.com/seenixh/MultiScreenCalcula
 Both include .NET, so nothing else needs to be installed. Requires 64-bit Windows 10 or 11.
 
 **Updates:** the app checks this repository's releases when it starts. When a newer version exists, an **Update** button appears in the toolbar; it downloads the installer, verifies its SHA-256 checksum, installs, and reopens the calculator. You can also use ☰ → Options → Check for updates…, turn off the automatic check, or open the GitHub page from there. The check is an anonymous request to GitHub; nothing about you or your calculations is sent.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/screenshots/scientific.png" width="250" alt="Scientific mode: circle area, hypotenuse, sine, compound interest and a logarithm, each on its own screen"><br>
+      <b>Scientific</b> (Alt+2)<br>
+      <sub>π, powers, roots, logs and trigonometry</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/screenshots/programmer.png" width="250" alt="Programmer mode in hex: packing an RGB color with shifts and OR, a byte mask, an XOR and a shift, with HEX, DEC, OCT and BIN readouts"><br>
+      <b>Programmer</b> (Alt+3)<br>
+      <sub>HEX, DEC, OCT and BIN at once, bitwise operators and shifts</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <img src="docs/screenshots/time.png" width="250" alt="Time calculation: race splits, a work week, a flight with layover, a movie marathon and a running pace, with HRS, MIN, SEC and MS readouts"><br>
+      <b>Time calculation</b> (Alt+5)<br>
+      <sub>Add, multiply and divide times, shown in every unit</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" colspan="2">
+      <img src="docs/screenshots/graphing.png" width="520" alt="Graphing mode: a sine wave, a parabola and a line drawn in their screens' colors, with the trace showing each function's value at the pointer"><br>
+      <b>Graphing</b> (Alt+6)<br>
+      <sub>Every screen with x is a function in its own color; drag, zoom and hover to trace</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/date.png" width="250" alt="Date calculation: 9 months, 1 week, 4 days (286 days) between March 13 and December 24, 2026"><br>
+      <b>Date calculation</b> (Alt+4)<br>
+      <sub>Days between dates, or add and subtract years, months and days</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" colspan="3">
+      <img src="docs/screenshots/customize.png" width="420" alt="A customized calculator: colored operator, clear and equals keys, gold digits, screens with their own background, digit and name colors, a gold highlight border and the tape on the left"><br>
+      <b>Make it yours</b><br>
+      <sub>Key colors, screen and name colors, the active-screen highlight, and the tape on either side</sub>
+    </td>
+  </tr>
+</table>
 
 ## Features
 
@@ -66,3 +113,4 @@ dotnet publish src\MultiScreenCalc -c Release -r win-x64 --self-contained false 
 
 Built-in checks: `MultiScreenCalc.exe --selftest result.txt` runs over 300 checks of the calculation engine (standard, scientific, programmer and time), graphing, date math, the multi-screen behavior and the tape.
 `--demo --screenshot out.png [--tape Right]` renders a sample window to an image without touching your saved data.
+`.\tools\screenshots\capture.ps1` retakes the README screenshots from the sample sessions in `tools\screenshots\data`.
