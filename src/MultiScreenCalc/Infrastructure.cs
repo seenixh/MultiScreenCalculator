@@ -77,6 +77,14 @@ public sealed class StartupOptions
     public string? Mode { get; private set; }
     public int? Width { get; private set; }
     public int? Height { get; private set; }
+    /// <summary>Started again by an update (--updated); --silent: after one that went in by itself, so it doesn't take the focus.</summary>
+    public bool Updated { get; private set; }
+    public bool Silent { get; private set; }
+    /// <summary>Start minimized (an automatic update keeps a minimized window minimized).</summary>
+    public bool Minimized { get; private set; }
+
+    /// <summary>A normal start (not a demo, a screenshot or a copy that doesn't save): one that checks for updates.</summary>
+    public bool Regular => !NoSave && ScreenshotPath == null;
 
     public static StartupOptions Parse(string[] args)
     {
@@ -93,6 +101,9 @@ public sealed class StartupOptions
                 case "--keys": o.Keys = Next(); break;
                 case "--tape": o.Tape = Next(); break;
                 case "--mode": o.Mode = Next(); break;
+                case "--updated": o.Updated = true; break;
+                case "--silent": o.Silent = true; break;
+                case "--minimized": o.Minimized = true; break;
                 case "--size":
                     string[] parts = (Next() ?? "").Split('x', 'X');
                     if (parts.Length == 2 && int.TryParse(parts[0], out int w) && int.TryParse(parts[1], out int h))

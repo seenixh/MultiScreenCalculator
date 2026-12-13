@@ -7,6 +7,15 @@ namespace MultiScreenCalc;
 
 public partial class App : Application
 {
+    /// <summary>True once Windows is signing out or shutting down (an update waiting for the calculator to close then waits).</summary>
+    internal static bool SessionIsEnding { get; private set; }
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        SessionIsEnding = true;
+        base.OnSessionEnding(e);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         ThemeMode = ThemeMode.Dark; // Windows 11 Fluent styling for menus, dialogs, scrollbars and tooltips
@@ -21,13 +30,13 @@ public partial class App : Application
         }
 
         // Diagnostic: --update-check <out.txt> <pretend-version> [--download]
-        // Checks GitHub as if this were an older version; optionally downloads + verifies the installer (never runs it).
+        // Checks GitHub as if this were an older version; optionally downloads and checks the update (never runs it).
         if (e.Args.Length > 0 && e.Args[0] == "--update-check")
         {
             string outPath = e.Args.Length > 1 ? e.Args[1] : "update-check.txt";
             var pretend = Core.Releases.ParseVersion(e.Args.Length > 2 ? e.Args[2] : null) ?? AppInfo.Version;
             bool download = Array.IndexOf(e.Args, "--download") >= 0;
-            Dispatcher.InvokeAsync(async () => Shutdown(await UpdateService.RunDiagnosticAsync(outPath, pretend, download)));
+            Dispatcher.InvokeAsync(async () => Shutdown(await Updates.RunDiagnosticAsync(outPath, pretend, download)));
             return;
         }
 

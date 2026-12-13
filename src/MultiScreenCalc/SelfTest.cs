@@ -560,6 +560,43 @@ internal static class SelfTest
             Check("notes plain text", Releases.NotesToPlainText("## Download\n\n| File | What |\n|---|---|\n| **a.exe** | Installer |\n\n- Uses [GitHub](https://x)\n"),
                   "Download\n\n• a.exe — Installer\n\n• Uses GitHub");
             Check("release prerelease skipped", Releases.Parse(releaseJson.Replace("\"prerelease\":false", "\"prerelease\":true")), null);
+            Check("release program", rel.Program?.Name, "MultiScreenCalc.exe");
+            Check("release no digest", rel.Installer?.Sha256, null);
+            string digest = new string('c', 64);
+            var withDigest = Releases.Parse(releaseJson.Replace("\"size\":20}", $"\"size\":20,\"digest\":\"sha256:{digest.ToUpperInvariant()}\"}}")
+                                                       .Replace("\"size\":10}", "\"size\":10,\"digest\":\"md5:abc\"}"))!;
+            Check("release digest", withDigest.Installer?.Sha256, digest);
+            Check("release digest not sha256", withDigest.Program?.Sha256, null);
+            Check("release version text", withDigest.VersionText, "1.2.0");
+
+            // ---- Updater: what it remembers between starts ----
+            var now = new DateTime(2026, 12, 13, 12, 0, 0);
+            Version v14 = new(1, 4, 0), v15 = new(1, 5, 0);
+            var us = new AppSettings();
+            Check("record none", UpdateRecord.AfterStart(us, v14, false, _ => false, now, out _, out _), UpdateRecord.Outcome.None);
+            UpdateRecord.Starting(us, v15);
+            us.UpdateInstallerPid = 42;
+            Check("record still installing", UpdateRecord.AfterStart(us, v14, false, pid => pid == 42, now, out _, out _), UpdateRecord.Outcome.StillInstalling);
+            Check("record kept while installing", us.UpdateInstalling, "1.5.0");
+            Check("record installed", UpdateRecord.AfterStart(us, v15, true, pid => pid == 42, now, out var wanted, out _), UpdateRecord.Outcome.Installed);
+            Check("record installed version", wanted?.ToString(), "1.5.0");
+            Check("record cleared", us.UpdateInstalling, null);
+            UpdateRecord.Starting(us, v15);
+            Check("record failed", UpdateRecord.AfterStart(us, v14, true, _ => false, now, out _, out bool told), UpdateRecord.Outcome.NotInstalled);
+            Check("record failed not told before", told, false);
+            Check("record failed version", us.UpdateFailed, "1.5.0");
+            Check("record waits a day", UpdateRecord.RecentlyFailed(us, v15, now.AddHours(19)), true);
+            Check("record tries again", UpdateRecord.RecentlyFailed(us, v15, now.AddHours(21)), false);
+            Check("record newer not held", UpdateRecord.RecentlyFailed(us, new Version(1, 5, 1), now), false);
+            Check("record clock set back", UpdateRecord.RecentlyFailed(us, v15, now.AddDays(-3)), false);
+            UpdateRecord.Starting(us, v15);
+            UpdateRecord.AfterStart(us, v14, true, _ => false, now.AddDays(1), out _, out told);
+            Check("record failed again told before", told, true);
+            UpdateRecord.AfterStart(us, v15, false, _ => false, now, out _, out _);
+            Check("record failure forgotten once in", us.UpdateFailed, null);
+            us.SkipVersion = "1.5.0";
+            Check("record skipped", UpdateRecord.Skipped(us, v15), true);
+            Check("record skip per version", UpdateRecord.Skipped(us, new Version(1, 5, 1)), false);
 
             // ---- Active screen highlight ----
             static string Bg(ScreenViewModel s) => ((System.Windows.Media.SolidColorBrush)s.BackgroundBrush).Color.ToString();

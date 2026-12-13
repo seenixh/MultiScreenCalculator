@@ -3,15 +3,20 @@
   Builds the release files for Multi-Screen Calculator into .\dist:
     MultiScreenCalc.exe                        standalone app (.NET included, no install needed)
     MultiScreenCalculator-Setup-<ver>.exe      Inno Setup installer
-    MultiScreenCalculator-Setup-<ver>.exe.sha256
+    MultiScreenCalculator-Setup-<ver>.exe.sha256   (versions before 1.5.0 check it; later ones use GitHub's own)
+  Installed copies update with the installer, stand-alone copies with MultiScreenCalc.exe: attach all three to the
+  GitHub release with these names. -TestInstaller also makes dist\test\MultiScreenCalculator-Setup-<ver>-TEST.exe, for
+  trying updates without touching a real install (see installer\MultiScreenCalculator.iss).
 
 .EXAMPLE
   .\tools\build-release.ps1            # uses the <Version> from the .csproj
   .\tools\build-release.ps1 -Version 1.1.0
+  .\tools\build-release.ps1 -TestInstaller
 #>
 param(
     [string]$Version,
-    [string]$Iscc
+    [string]$Iscc,
+    [switch]$TestInstaller
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +58,10 @@ if ($p.ExitCode -ne 0) { Get-Content $testLog | Write-Host; throw 'Self-test fai
 # 3. Installer
 & $Iscc "/DAppVersion=$Version" (Join-Path $root 'installer\MultiScreenCalculator.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }
+if ($TestInstaller) {
+    & $Iscc "/DAppVersion=$Version" /DTestBuild "/O$(Join-Path $dist 'test')" (Join-Path $root 'installer\MultiScreenCalculator.iss')
+    if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed (test installer).' }
+}
 
 # 4. Checksum
 $setup = Join-Path $dist "MultiScreenCalculator-Setup-$Version.exe"

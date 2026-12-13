@@ -21,6 +21,9 @@ public static class Storage
             ? custom
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MultiScreenCalc");
 
+    /// <summary>True when MULTISCREENCALC_DATA gives the data folder (a test copy, for updates).</summary>
+    public static bool IsCustomRoot { get; } = Environment.GetEnvironmentVariable("MULTISCREENCALC_DATA") is { Length: > 0 };
+
     public static string SessionsDir => Path.Combine(Root, "Sessions");
     public static string AutosavePath => Path.Combine(Root, "autosave.json");
     public static string SettingsPath => Path.Combine(Root, "settings.json");
@@ -115,6 +118,26 @@ public static class Storage
         foreach (char c in name.Trim()) sb.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
         string s = sb.ToString().TrimEnd('.', ' ');
         return s.Length == 0 ? "Session" : s;
+    }
+
+    /// <summary>Notes what updates do (updates.log in the data folder, its last 64 KB kept).</summary>
+    public static void LogUpdate(string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Root);
+            string path = Path.Combine(Root, "updates.log");
+            if (File.Exists(path) && new FileInfo(path).Length > 64 * 1024)
+            {
+                string text = File.ReadAllText(path);
+                File.WriteAllText(path, text[(text.Length / 2)..]);
+            }
+            File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Only a note.
+        }
     }
 
     public static void LogError(Exception ex)

@@ -73,8 +73,20 @@ public sealed class AppSettings
     public bool KeyGrowBold { get; set; }
     /// <summary>Smoothly animate the size change (otherwise it snaps).</summary>
     public bool KeyGrowAnimate { get; set; } = true;
-    /// <summary>Look for a newer release on GitHub when the app starts.</summary>
+    /// <summary>Look for a newer release on GitHub about once a day (Updates: "Check for updates automatically").</summary>
     public bool CheckForUpdates { get; set; } = true;
+    /// <summary>A new version is downloaded and put in by itself, at a quiet moment or on exit.</summary>
+    public bool InstallUpdatesAutomatically { get; set; } = true;
+    /// <summary>When GitHub was last asked for the newest release.</summary>
+    public DateTime? LastUpdateCheck { get; set; }
+    /// <summary>The version the user chose to skip ("1.5.0").</summary>
+    public string? SkipVersion { get; set; }
+    /// <summary>The version an installer was started for, until the next start sees whether it went in.</summary>
+    public string? UpdateInstalling { get; set; }
+    public int UpdateInstallerPid { get; set; }
+    /// <summary>The version that didn't go in last time, and when (it's tried again by itself a day later).</summary>
+    public string? UpdateFailed { get; set; }
+    public DateTime? UpdateFailedAt { get; set; }
     /// <summary>"Standard", "Scientific", "Programmer", "Date", "Time" or "Graphing".</summary>
     public string Mode { get; set; } = "Standard";
     /// <summary>Time mode: the unit plain numbers are typed in ("Hours", "Minutes", "Seconds" or "Milliseconds").</summary>
