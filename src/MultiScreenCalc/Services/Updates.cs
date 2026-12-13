@@ -72,9 +72,11 @@ internal static class Updates
         return client;
     }
 
-    /// <summary>This version (or the one a test copy pretends to be).</summary>
+    /// <summary>This version (or the one a test copy or the --update-check diagnostic pretends to be).</summary>
     public static Version Current =>
-        Releases.ParseVersion(TestEnv("MULTISCREENCALC_TEST_VERSION")) ?? AppInfo.Version;
+        _pretend ?? Releases.ParseVersion(TestEnv("MULTISCREENCALC_TEST_VERSION")) ?? AppInfo.Version;
+
+    private static Version? _pretend;
 
     public static string CurrentText => Releases.Text(Current);
 
@@ -401,6 +403,7 @@ internal static class Updates
     {
         var log = new System.Text.StringBuilder();
         int code = 0;
+        _pretend = pretendVersion; // (what a download is checked against too; the app closes after this)
         try
         {
             var u = await LatestAsync();
