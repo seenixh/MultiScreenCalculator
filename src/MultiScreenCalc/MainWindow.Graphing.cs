@@ -9,6 +9,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MultiScreenCalc.Controls;
 using MultiScreenCalc.Core;
+using MultiScreenCalc.Services;
 using MultiScreenCalc.ViewModels;
 
 namespace MultiScreenCalc;
@@ -205,7 +206,11 @@ public partial class MainWindow
             Clipboard.SetImage(rtb);
             ShowToast("Copied the graph");
         }
-        catch (Exception) { ShowToast("Couldn't copy to the clipboard — try again"); }
+        catch (Exception ex)
+        {
+            Log.Warn("The graph couldn't be copied to the clipboard", ex);
+            ShowToast("Couldn't copy to the clipboard — try again");
+        }
     }
 
     /// <summary>

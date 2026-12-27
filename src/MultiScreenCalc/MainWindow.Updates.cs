@@ -55,7 +55,7 @@ public partial class MainWindow
         }
         else
         {
-            Storage.LogUpdate($"Updated to version {Updates.CurrentText}" + (_opts.Silent ? " automatically" : ""));
+            Log.Info($"Updated to version {Updates.CurrentText}" + (_opts.Silent ? " automatically" : ""));
             if (!_opts.Silent) ShowToast($"Updated to version {Updates.CurrentText}");
         }
     }
@@ -88,11 +88,11 @@ public partial class MainWindow
         var outcome = UpdateRecord.AfterStart(s, Updates.Current, restarted, Updates.InstallerRunning, DateTime.Now,
                                               out var wanted, out bool toldBefore);
         if (s.UpdateInstalling != before || s.UpdateFailed != failedBefore) SaveSettings();
-        if (outcome == UpdateRecord.Outcome.Installed) Storage.LogUpdate($"Update {Releases.Text(wanted!)} installed");
+        if (outcome == UpdateRecord.Outcome.Installed) Log.Info($"Update {Releases.Text(wanted!)} installed");
         if (outcome != UpdateRecord.Outcome.NotInstalled) return false;
 
         string text = Releases.Text(wanted!);
-        Storage.LogUpdate($"Update {text} didn't go in; the installer's log is in {Updates.Folder}");
+        Log.Warn($"Update {text} didn't go in (the installer's own log says why)");
         if (!toldBefore && _opts.Silent)
             Dispatcher.BeginInvoke(() => ShowToast($"Version {text} couldn't be installed. Click Update to try again"), DispatcherPriority.ApplicationIdle);
         return true;
@@ -160,13 +160,13 @@ public partial class MainWindow
             if (Updates.TestAction == "install" && AvailableUpdate is { } click && !_testInstalling)
             {
                 _testInstalling = true; // as if Download and install were clicked
-                Storage.LogUpdate("Test: " + (await DownloadAndInstallAsync(click, null, CancellationToken.None) ?? "installing"));
+                Log.Info("Test: " + (await DownloadAndInstallAsync(click, null, CancellationToken.None) ?? "installing"));
             }
             return u;
         }
         catch (Exception ex) when (ex is UpdateException or OperationCanceledException or IOException or System.Net.Http.HttpRequestException)
         {
-            Storage.LogUpdate("Update check failed: " + ex.Message);
+            Log.Warn("The check for updates failed", ex);
             if (!quiet) throw;
             return null;
         }
@@ -204,11 +204,11 @@ public partial class MainWindow
                 png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
                 using var stream = File.Create(file);
                 png.Save(stream);
-                Storage.LogUpdate("Test: Updates window drawn to " + file);
+                Log.Info("Test: Updates window drawn");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
-                Storage.LogUpdate("Test: drawing the Updates window failed: " + ex.Message);
+                Log.Warn("Test: drawing the Updates window failed", ex);
             }
             finally
             {
@@ -277,7 +277,7 @@ public partial class MainWindow
                 Updates.TryDelete(_silentFile); // an older one still waiting
             _silentFile = file;
             _silentVersion = u.Version;
-            Storage.LogUpdate($"Update {u.VersionText} downloaded; it goes in at a quiet moment");
+            Log.Info($"Update {u.VersionText} downloaded; it goes in at a quiet moment");
             RaiseUpdateChanged();
             if (Updates.TestAction == "exit")
             {
@@ -293,7 +293,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is UpdateException or IOException or UnauthorizedAccessException or OperationCanceledException)
         {
-            Storage.LogUpdate("Downloading the update failed: " + ex.Message); // tried again at the next check
+            Log.Warn("Downloading the update failed", ex); // tried again at the next check
         }
         finally
         {
@@ -326,7 +326,7 @@ public partial class MainWindow
         if (error == null) return;
         // It can't go in by itself (the installer can't be started, the folder can't be written to): it's offered
         // the usual way, and tried by itself again a day later.
-        Storage.LogUpdate("Automatic update: " + error);
+        Log.Warn("Automatic update: " + error);
         NotInstalled(_silentVersion);
         Updates.TryDelete(file);
         RaiseUpdateChanged();
@@ -394,7 +394,7 @@ public partial class MainWindow
         }
         _silentTimer?.Stop();
         _closingForUpdate = true; // saved already: the new copy may be reading it
-        Storage.LogUpdate("Closing for the update");
+        Log.Info("Closing for the update");
         foreach (var w in OwnedWindows.OfType<Window>().ToList()) w.Close();
         Dispatcher.BeginInvoke(Close);
         return null;
@@ -414,7 +414,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is UpdateException or System.ComponentModel.Win32Exception or IOException)
         {
-            Storage.LogUpdate("Starting the installer failed: " + ex.Message);
+            Log.Warn("Starting the installer failed", ex);
             s.UpdateInstalling = null;
             s.UpdateInstallerPid = 0;
             return "The installer couldn't be started (" + ex.Message + ").";
@@ -423,7 +423,7 @@ public partial class MainWindow
         {
             SaveSettings();
         }
-        Storage.LogUpdate($"Installer for {s.UpdateInstalling} started ({mode})");
+        Log.Info($"Installer for {s.UpdateInstalling} started ({mode})");
         return null;
     }
 
@@ -449,10 +449,10 @@ public partial class MainWindow
             string exe = Environment.ProcessPath ?? "";
             error = exe.Length == 0 ? "this copy's location couldn't be found" : Updates.Install(file, exe);
         }
-        if (error == null) Storage.LogUpdate($"Update {Releases.Text(_silentVersion!)} goes in as the app closes");
+        if (error == null) Log.Info($"Update {Releases.Text(_silentVersion!)} goes in as the app closes");
         else
         {
-            Storage.LogUpdate("Update on exit: " + error);
+            Log.Warn("Update on exit: " + error);
             NotInstalled(_silentVersion);
         }
     }

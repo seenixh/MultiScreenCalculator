@@ -107,6 +107,7 @@ public partial class SessionsWindow : Window
         }
         catch (Exception ex)
         {
+            Log.Warn("A session couldn't be renamed", ex);
             MessageBox.Show(this, ex.Message, "Rename session", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -123,6 +124,7 @@ public partial class SessionsWindow : Window
         }
         catch (Exception ex)
         {
+            Log.Warn("A session couldn't be deleted", ex);
             MessageBox.Show(this, ex.Message, "Delete session", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         Refresh();
@@ -137,6 +139,7 @@ public partial class SessionsWindow : Window
         }
         catch (Exception ex)
         {
+            Log.Warn("The sessions folder couldn't be opened", ex);
             MessageBox.Show(this, ex.Message, "Open folder", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

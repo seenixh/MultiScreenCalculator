@@ -34,14 +34,16 @@ public static class Storage
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
     };
 
-    public static T? ReadJson<T>(string path) where T : class
+    /// <summary>Null when there's no such file, or it can't be read (<paramref name="what"/> says in the log what it was).</summary>
+    public static T? ReadJson<T>(string path, string what) where T : class
     {
         try
         {
             return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path)) : null;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn(what + " couldn't be read", ex);
             return null;
         }
     }
@@ -55,7 +57,7 @@ public static class Storage
         File.Move(tmp, path, true);
     }
 
-    public static AppSettings? LoadSettings() => ReadJson<AppSettings>(SettingsPath);
+    public static AppSettings? LoadSettings() => ReadJson<AppSettings>(SettingsPath, "The settings");
     public static void SaveSettings(AppSettings s) => WriteJson(SettingsPath, s);
 
     public static SessionState? LoadAutosave() => ReadSessionFile(AutosavePath);
@@ -63,7 +65,9 @@ public static class Storage
 
     public static SessionState? ReadSessionFile(string path)
     {
-        var st = ReadJson<SessionState>(path);
+        string what = path == AutosavePath ? "The autosave" : "A session file"; // (never its name)
+        var st = ReadJson<SessionState>(path, what);
+        if (st is { Screens: null }) Log.Warn(what + " has no screens in it");
         return st?.Screens == null ? null : st;
     }
 
@@ -118,31 +122,5 @@ public static class Storage
         foreach (char c in name.Trim()) sb.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
         string s = sb.ToString().TrimEnd('.', ' ');
         return s.Length == 0 ? "Session" : s;
-    }
-
-    /// <summary>Notes what updates do (updates.log in the data folder, its last 64 KB kept).</summary>
-    public static void LogUpdate(string message)
-    {
-        try
-        {
-            Directory.CreateDirectory(Root);
-            string path = Path.Combine(Root, "updates.log");
-            if (File.Exists(path) && new FileInfo(path).Length > 64 * 1024)
-            {
-                string text = File.ReadAllText(path);
-                File.WriteAllText(path, text[(text.Length / 2)..]);
-            }
-            File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Only a note.
-        }
-    }
-
-    public static void LogError(Exception ex)
-    {
-        Directory.CreateDirectory(Root);
-        File.AppendAllText(Path.Combine(Root, "error.log"), $"[{DateTime.Now:u}] {ex}{Environment.NewLine}{Environment.NewLine}");
     }
 }

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using MultiScreenCalc.Core;
 using MultiScreenCalc.Models;
+using MultiScreenCalc.Services;
 using MultiScreenCalc.ViewModels;
 using E = MultiScreenCalc.Core.ExpressionEditor;
 
@@ -618,6 +619,92 @@ internal static class SelfTest
             hvm.SetHighlightFill(null);
             hvm.SetHighlightBorder(null);
             Check("highlight reset", $"{Bg(act)} {Bd(act)}", "#FF2A4BA5 #FF9CB8FF");
+
+            // ---- Log: personal details are masked ----
+            var names = LogPrivacy.NamesFor(("anna", LogPrivacy.UserMark), ("ANNAS-PC", LogPrivacy.PcMark), ("Anna Smith", LogPrivacy.NameMark),
+                                            ("Smith", LogPrivacy.NameMark), ("calc", LogPrivacy.UserMark), ("al", LogPrivacy.UserMark));
+            void Masks(string name, string text, string expected)
+            {
+                string once = LogPrivacy.Scrub(text, names);
+                Check("mask " + name, once, expected);
+                Check("mask twice " + name, LogPrivacy.Scrub(once, names), expected);
+            }
+            Masks("path in quotes", @"Access to the path 'C:\Users\anna\Desktop\Taxes 2026.mscalc' is denied.", @"Access to the path 'C:\…\*.mscalc' is denied.");
+            Masks("path with apostrophe", @"Could not find file 'D:\Bob's sums\rent.csv'.", @"Could not find file 'D:\…\*.csv'.");
+            Masks("path with ellipsis", @"Could not find file 'D:\Bob…\rent….csv'.", @"Could not find file 'D:\…\*.csv'.");
+            Masks("path in a stack trace", @"   at MultiScreenCalc.App.Main() in C:\Users\bob\src\App.xaml.cs:line 12", @"   at MultiScreenCalc.App.Main() in C:\…\*.cs:line 12");
+            Masks("path without a file type", @"Could not find a part of the path 'C:\Users\bob\Sessions'.", @"Could not find a part of the path 'C:\…'.");
+            Masks("words after a path", @"Access to the path 'C:\Users\bob\Sessions' is denied.", @"Access to the path 'C:\…' is denied.");
+            Masks("path of a share", @"The network path '\\homeserver\bob\sums.mscalc' was not found", @"The network path '\\<share>\…\*.mscalc' was not found");
+            Masks("path of a share, no quotes", @"Saved to \\homeserver\bob\sums.mscalc", @"Saved to \\<share>\…\*.mscalc");
+            Masks("long path", @"in \\?\C:\Users\bob\a.json", @"in C:\…\*.json");
+            Masks("file address", "in file:///C:/Users/bob/a.json", @"in C:\…\*.json");
+            Masks("file name", "The file 'Bob….mscalc' is in use", "The file '*.mscalc' is in use");
+            Masks("session name", "A session named “Bob's rent” already exists.", "A session named “…” already exists.");
+            Masks("what was typed", "The input string '1234.56+7' was not in a correct format.", "The input string '…' was not in a correct format.");
+            Masks("names", "Anna Smith (ANNAS-PC\\Anna), Smith; Annabel stays", "<name> (<pc>\\<user>), <name>; Annabel stays");
+            Masks("common and short names stay", "Multi-Screen Calc, al", "Multi-Screen Calc, al");
+            Masks("email", "Mail anna.smith+x@example.co.uk now", "Mail <email> now");
+            Masks("addresses", "From 192.168.1.20 and ip=8.8.8.8 and fe80::1c2d:3e4f%12, not 127.0.0.1", "From <ip> and ip=<ip> and <ip>, not 127.0.0.1");
+            Masks("versions stay", "Version=1.5.0.0, version 10.0.0.1, v1.2.3.4, 1.5.0 at 12:30:45", "Version=1.5.0.0, version 10.0.0.1, v1.2.3.4, 1.5.0 at 12:30:45");
+            Masks("account", "S-1-5-21-1004336348-1177238915-682003330-1001 asked", "<account> asked");
+            Masks("location", "at 47.60621, -122.33207", "at <location>");
+            Masks("proxy", "The proxy tunnel request to proxy 'http://bob:pw@proxy.corp.example:8080/' failed (proxy.corp.example:8080)",
+                  "The proxy tunnel request to proxy '<address>' failed (<address>)");
+            Masks("look-alike host", "https://github.com.corp.example/x", "<address>");
+            Masks("GitHub stays", "No such host is known. (api.github.com:443) https://api.github.com/repos", "No such host is known. (api.github.com:443) https://api.github.com/repos");
+            Masks("type names stay", "The type initializer for 'MultiScreenCalc.Services.Storage' threw an exception.", "The type initializer for 'MultiScreenCalc.Services.Storage' threw an exception.");
+            Check("mask lines", LogPrivacy.Scrub("one\r\nin C:\\Users\\bob\\a.txt\r\nanna", names), "one\r\nin C:\\…\\*.txt\r\n<user>");
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            Check("mask this user's folder", LogPrivacy.Scrub($"in {home}\\x.txt").Contains(home, StringComparison.OrdinalIgnoreCase), false);
+            if (Environment.MachineName.Length >= 3)
+                Check("mask this PC's name", LogPrivacy.Scrub($"on {Environment.MachineName}."), $"on {LogPrivacy.PcMark}.");
+
+            // ---- Log: the file ----
+            string logDir = Path.Combine(Path.GetTempPath(), "MultiScreenCalc-selftest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(logDir);
+            try
+            {
+                File.WriteAllText(Path.Combine(logDir, "error.log"), "[2026-12-01] old problem in 'C:\\Users\\anna\\Taxes.mscalc'\r\n");
+                var file = new LogFile(logDir, maxBytes: 8 * 1024, mask: t => LogPrivacy.Scrub(t, names));
+                file.TakeOver("error.log");
+                file.TakeOver("updates.log");
+                Check("log flushed", file.Flush(5000), true);
+                Check("log takes over an old log", file.ReadAll().Contains(@"old problem in 'C:\…\*.mscalc'"), true);
+                Check("log removes the old log", File.Exists(Path.Combine(logDir, "error.log")), false);
+                for (int i = 0; i < 3; i++) file.Write("WARN", "Anna's screens couldn't be saved");
+                file.Write("INFO", "next");
+                string written = file.ReadAll();
+                Check("log line masked", written.Contains("[WARN] <user>'s screens couldn't be saved"), true);
+                Check("log has no name", written.Contains("anna", StringComparison.OrdinalIgnoreCase), false);
+                Check("log repeats counted", written.Split("couldn't be saved").Length - 1 + (written.Contains("(the line above came 2 more times)") ? 10 : 0), 11);
+                for (int i = 0; i < 500; i++) file.Write("INFO", $"line {i} {new string('x', 80)}");
+                written = file.ReadAll();
+                Check("log keeps the newest", written.Contains("line 499 "), true);
+                Check("log drops the oldest", written.Contains("line 0 "), false);
+                Check("log in order", written.IndexOf("line 498 ", StringComparison.Ordinal) < written.IndexOf("line 499 ", StringComparison.Ordinal), true);
+                Check("log size limit", new FileInfo(file.FilePath).Length <= 8 * 1024 && new FileInfo(file.OldPath).Length <= 8 * 1024, true);
+                Check("log files", string.Join(",", Directory.GetFiles(logDir).Select(Path.GetFileName).OrderBy(f => f)), "app.log,app.log.old");
+                file.Write("ERROR", new string('y', 100_000));
+                Check("log cuts long messages", file.ReadAll().Length < 40_000, true);
+                using (File.Open(file.FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    file.Write("INFO", "while another program has it");
+                    Check("log survives a locked file", file.Flush(5000), true);
+                }
+                file.Write("INFO", "after that");
+                Check("log goes on after a locked file", file.ReadAll().Contains("after that"), true);
+            }
+            finally
+            {
+                Directory.Delete(logDir, true);
+            }
+            Check("log tail starts at a line", LogFile.Tail("C:\\Users\\bob\\a\nsecond\nthird", 20), "second\nthird");
+            Check("log tail short text", LogFile.Tail("all of it", 100), "all of it");
+            string report = LogReport.Build(new[] { "About line" }, "Log line", new[] { ("Update installer: x.log", @"Dest filename: C:\Users\bob\AppData\x.exe") });
+            Check("report has its parts", report.Contains("About line") && report.Contains("Log line") && report.Contains("== Update installer: x.log =="), true);
+            Check("report masks installer logs", report.Contains(@"Dest filename: C:\…\*.exe"), true);
+            Check("report empty log", LogReport.Build(Array.Empty<string>(), "", Array.Empty<(string, string)>()).Contains("(empty)"), true);
         }
         catch (Exception ex)
         {

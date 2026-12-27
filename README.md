@@ -93,13 +93,16 @@ The check is an anonymous request to GitHub; nothing about you or your calculati
 | **Decimals** | The `Dec` chip switches between Auto, 0–8 places (default 2). Thousands separators can be toggled. |
 | **Export** | Copy all screens or the tape as text (Ctrl+Shift+C), or export to CSV (☰ → Copy & export). |
 | **Always on top** | Pin button or Ctrl+Shift+T. |
+| **Logs** | The app keeps a log of errors, warnings and updates, with its own version and the Windows version. ☰ → Save logs… asks where to save it, puts it in one text file there, and tells you where the file is. Personal details (your name, folders, email and IP addresses, this PC's name) are masked as the log is written, and your calculations and the names of your screens and sessions are never in it. The log stays on your PC. |
 
 Press **F1** in the app for the full keyboard shortcut list.
 
 ## Data
 
-Settings, the autosave and saved sessions live in `%APPDATA%\MultiScreenCalc`.
+Settings, the autosave, saved sessions and the log live in `%APPDATA%\MultiScreenCalc`.
 Set the environment variable `MULTISCREENCALC_DATA` to use a different folder (for example, a portable copy on a USB stick).
+
+The log is `app.log`. At 512 KB it becomes `app.log.old` and a new one is started, so the two never take more than about 1 MB. Logs that versions up to 1.5.0 kept (`error.log` and `updates.log`) are moved into it, masked.
 
 ## Building
 
@@ -115,11 +118,11 @@ For a quick development build that uses the installed .NET runtime:
 dotnet publish src\MultiScreenCalc -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 ```
 
-Built-in checks: `MultiScreenCalc.exe --selftest result.txt` runs over 300 checks of the calculation engine (standard, scientific, programmer and time), graphing, date math, the multi-screen behavior and the tape.
+Built-in checks: `MultiScreenCalc.exe --selftest result.txt` runs over 400 checks of the calculation engine (standard, scientific, programmer and time), graphing, date math, the multi-screen behavior, the tape, and the log and its masking.
 `--demo --screenshot out.png [--tape Right]` renders a sample window to an image without touching your saved data.
 `.\tools\screenshots\capture.ps1` retakes the README screenshots from the sample sessions in `tools\screenshots\data`.
 
-To try updates without touching a real install, build a test installer (`.\tools\build-release.ps1 -TestInstaller`, or `ISCC.exe /DAppVersion=<v> /DTestBuild installer\MultiScreenCalculator.iss`). It installs as "Multi-Screen Calculator Test", leaves the `.mscalc` file type alone, and starts the app only for a copy with its own data folder (`MULTISCREENCALC_DATA` set). Such a copy also reads `MULTISCREENCALC_TEST_API` (a stand-in for GitHub's latest-release URL, such as a local server on 127.0.0.1), `MULTISCREENCALC_TEST_VERSION` (the version it acts as) and `MULTISCREENCALC_TEST_QUICK=1` (checks and quiet moments in seconds instead of hours and minutes). What updates do is noted in `updates.log` in the data folder. `MultiScreenCalc.exe --update-check out.txt [version] [--download]` checks GitHub as if it were that version, and with `--download` downloads and checks the update without running it.
+To try updates without touching a real install, build a test installer (`.\tools\build-release.ps1 -TestInstaller`, or `ISCC.exe /DAppVersion=<v> /DTestBuild installer\MultiScreenCalculator.iss`). It installs as "Multi-Screen Calculator Test", leaves the `.mscalc` file type alone, and starts the app only for a copy with its own data folder (`MULTISCREENCALC_DATA` set). Such a copy also reads `MULTISCREENCALC_TEST_API` (a stand-in for GitHub's latest-release URL, such as a local server on 127.0.0.1), `MULTISCREENCALC_TEST_VERSION` (the version it acts as) and `MULTISCREENCALC_TEST_QUICK=1` (checks and quiet moments in seconds instead of hours and minutes). What updates do is noted in `app.log` in the data folder. `MultiScreenCalc.exe --update-check out.txt [version] [--download]` checks GitHub as if it were that version, and with `--download` downloads and checks the update without running it.
 
 ### Making a release
 

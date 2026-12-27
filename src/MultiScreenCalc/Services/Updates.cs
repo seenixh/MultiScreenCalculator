@@ -30,7 +30,7 @@ public static class AppInfo
     public static void OpenInBrowser(string url)
     {
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { try { Storage.LogError(ex); } catch { /* ignore */ } }
+        catch (Exception ex) { Log.Warn("A page couldn't be opened in the browser", ex); }
     }
 }
 
@@ -125,6 +125,7 @@ internal static class Updates
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            Log.Warn("Whether this copy was installed couldn't be found out", ex);
             return false;
         }
     }
@@ -171,7 +172,7 @@ internal static class Updates
             }
             catch (Exception ex) when (ex is UpdateException or IOException or UnauthorizedAccessException)
             {
-                // Not usable: downloaded again below.
+                Log.Warn("An update downloaded before can't be used, so it's downloaded again", ex);
             }
         }
         string part = $"{file}.{Environment.ProcessId}.part";
@@ -326,7 +327,7 @@ internal static class Updates
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            TryLog(ex);
+            Log.Warn("Old downloads couldn't be removed", ex);
         }
     }
 
@@ -353,7 +354,8 @@ internal static class Updates
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            try { File.Move(old, target); } catch (Exception) { /* nothing more to do */ }
+            try { File.Move(old, target); }
+            catch (Exception undo) { Log.Error("The program couldn't be put back after an update that didn't work", undo); }
             return "The update couldn't be installed (" + ex.Message + ").";
         }
         try { File.SetAttributes(old, FileAttributes.Hidden); } catch (Exception) { /* only cosmetic */ }
@@ -374,7 +376,7 @@ internal static class Updates
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            TryLog(ex);
+            Log.Error("The previous version couldn't be put back", ex);
         }
     }
 
@@ -431,11 +433,6 @@ internal static class Updates
     {
         try { File.Delete(file); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* left for the next clean-up */ }
-    }
-
-    public static void TryLog(Exception ex)
-    {
-        try { Storage.LogError(ex); } catch { /* ignore */ }
     }
 }
 

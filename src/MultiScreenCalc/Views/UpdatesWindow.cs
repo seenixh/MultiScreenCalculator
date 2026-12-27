@@ -272,7 +272,11 @@ public sealed class UpdatesWindow : Window
         {
             var progress = new Progress<double>(p => _progress.Value = p);
             string? error = await _main.DownloadAndInstallAsync(u, progress, _downloading.Token);
-            if (error != null) ShowProblem(error);
+            if (error != null)
+            {
+                Log.Warn("Update after a click: " + error);
+                ShowProblem(error);
+            }
             // Otherwise the calculator is closing for the update (and closes this window).
         }
         catch (OperationCanceledException)
@@ -281,6 +285,7 @@ public sealed class UpdatesWindow : Window
         }
         catch (Exception ex) when (ex is UpdateException or System.IO.IOException or UnauthorizedAccessException)
         {
+            Log.Warn("Downloading the update failed", ex);
             ShowProblem(ex.Message);
         }
         finally

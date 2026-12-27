@@ -229,7 +229,7 @@ public partial class MainWindow : Window
     {
         if (_opts.NoSave) return;
         try { Storage.SaveAutosave(_vm.ToState()); }
-        catch (Exception ex) { TryLog(ex); }
+        catch (Exception ex) { Log.Error("The screens couldn't be saved", ex); }
     }
 
     private void SaveSettings()
@@ -246,12 +246,7 @@ public partial class MainWindow : Window
         }
         s.WindowMaximized = WindowState == WindowState.Maximized;
         try { Storage.SaveSettings(s); }
-        catch (Exception ex) { TryLog(ex); }
-    }
-
-    private static void TryLog(Exception ex)
-    {
-        try { Storage.LogError(ex); } catch { /* ignore */ }
+        catch (Exception ex) { Log.Error("The settings couldn't be saved", ex); }
     }
 
     private void Vm_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -1520,6 +1515,7 @@ public partial class MainWindow : Window
         cm.Items.Add(new Separator());
 
         cm.Items.Add(Item("Keyboard shortcuts", ShowHelp, "F1", ""));
+        cm.Items.Add(Item("Save logs…", SaveLogs, null, "\uE792"));
         cm.Items.Add(Item("About", ShowAbout, null, ""));
         cm.Closed += (_, _) => FocusRootAfterMenu();
         cm.IsOpen = true;
@@ -1586,8 +1582,9 @@ public partial class MainWindow : Window
             Clipboard.SetText(text);
             ShowToast(toast);
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn("Copying to the clipboard failed", ex);
             ShowToast("Couldn't access the clipboard — try again.");
         }
     }
@@ -1618,8 +1615,9 @@ public partial class MainWindow : Window
             }
             _vm.Paste(Clipboard.GetText());
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn("Pasting from the clipboard failed", ex);
             ShowToast("Couldn't access the clipboard — try again.");
         }
     }
@@ -1658,6 +1656,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            Log.Error("A session couldn't be saved", ex);
             MessageBox.Show(this, "The session could not be saved.\n\n" + ex.Message, "Save session", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -1714,6 +1713,7 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
+                Log.Warn("A session couldn't be exported", ex);
                 MessageBox.Show(this, "The file could not be written.\n\n" + ex.Message, "Export session", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -1737,6 +1737,7 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
+                Log.Warn("The screens couldn't be exported to CSV", ex);
                 MessageBox.Show(this, "The file could not be written.\n\n" + ex.Message, "Export to CSV", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -1756,6 +1757,38 @@ public partial class MainWindow : Window
     {
         HelpWindow.ShowFor(this);
         FocusRoot();
+    }
+
+    private void SaveLogs()
+    {
+        SaveLogsDialog.Show(this, SetupForLogs());
+        FocusRoot();
+    }
+
+    /// <summary>How the calculator is set up, for the saved logs: settings and counts, nothing that's on the screens.</summary>
+    private List<string> SetupForLogs()
+    {
+        static string On(bool on) => on ? "on" : "off";
+        static string Size(string path) => File.Exists(path) ? $"{new FileInfo(path).Length / 1024.0:0.0} KB" : "none";
+        AppSettings s = _vm.Settings;
+        NumberFormatInfo format = CultureInfo.CurrentCulture.NumberFormat;
+        return new List<string>
+        {
+            $"Display: {SystemParameters.PrimaryScreenWidth:0} x {SystemParameters.PrimaryScreenHeight:0} at {VisualTreeHelper.GetDpi(this).DpiScaleX:P0}; " +
+                $"window {ActualWidth:0} x {ActualHeight:0}{(WindowState == WindowState.Maximized ? ", maximized" : "")}; always on top {On(Topmost)}",
+            $"Mode: {s.Mode}; angles {s.AngleMode} (graphs {s.GraphAngle}); e-notation {On(s.ScientificNotation)}; " +
+                $"base {s.ProgrammerBase}, {s.WordBits} bits, {s.ShiftKind} shifts; times in {s.TimeUnit}",
+            $"Numbers: {(s.DecimalPlaces < 0 ? "automatic" : s.DecimalPlaces)} decimal places; thousands separators {On(s.UseGrouping)}; " +
+                $"Windows writes them like 1{format.NumberGroupSeparator}234{format.NumberDecimalSeparator}5",
+            $"Screens: {_vm.Screens.Count}, with {_vm.Screens.Sum(x => x.History.Count)} calculations on their tapes; new screen after = {On(s.NewScreenOnEquals)}; tape {s.TapeSide}",
+            $"Keys: {s.KeyColors?.Count ?? 0} with colors of their own; layout {(s.KeyLayout == null ? "default" : "changed")}; " +
+                $"light up {s.KeyGlowMode}; grow {(s.KeyGrowOnPress ? $"{s.KeyGrowFactor}×{(s.KeyGrowBold ? ", bold" : "")}{(s.KeyGrowAnimate ? ", animated" : "")}" : "off")}",
+            $"Files: autosave {Size(Storage.AutosavePath)}, settings {Size(Storage.SettingsPath)}, " +
+                $"{(Directory.Exists(Storage.SessionsDir) ? Directory.GetFiles(Storage.SessionsDir, "*" + Storage.SessionExtension).Length : 0)} saved sessions",
+            $"Updates: {(s.CheckForUpdates ? "checked automatically" : "checked by hand")}, {(s.InstallUpdatesAutomatically ? "installed by themselves" : "installed when chosen")}; " +
+                $"last checked {s.LastUpdateCheck?.ToString("yyyy-MM-dd HH:mm") ?? "never"}{(s.SkipVersion == null ? "" : $"; skipped {s.SkipVersion}")}" +
+                (s.UpdateFailed == null ? "" : $"; {s.UpdateFailed} couldn't be installed"),
+        };
     }
 
     private void ShowAbout()
