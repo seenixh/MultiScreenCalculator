@@ -145,10 +145,23 @@ internal static class Updates
     /// <summary>The log an installer writes when an update runs it.</summary>
     public static string LogFor(string setup) => Path.ChangeExtension(setup, ".log");
 
-    /// <summary>Downloads what this copy updates with (see <see cref="FileFor"/>) and checks it. Returns the file's path.</summary>
+    private static readonly SharedDownload Downloads = new();
+
+    /// <summary>
+    /// Downloads what this copy updates with (see <see cref="FileFor"/>) and checks it. Returns the file's path. While
+    /// it's being downloaded already (by itself, or after a click), this waits for that download.
+    /// </summary>
     public static async Task<string> DownloadAsync(ReleaseInfo u, IProgress<double>? progress, CancellationToken ct)
     {
         var asset = FileFor(u) ?? throw new UpdateException("This release has nothing to update with. Use the release page instead.");
+        string file = Path.Combine(Folder, asset == u.Installer ? $"{SetupPrefix}{u.VersionText}.exe" : $"{ExeName}-{u.VersionText}.exe");
+        return await Downloads.Get(file, (p, stop) => DownloadAsync(u, asset, file, p, stop), progress, ct);
+    }
+
+    private static int _parts;
+
+    private static async Task<string> DownloadAsync(ReleaseInfo u, ReleaseAsset asset, string file, IProgress<double> progress, CancellationToken ct)
+    {
         // GitHub's own checksum of the file, or else the .sha256 file published next to the installer.
         string? expected = asset.Sha256;
         if (expected is null && asset == u.Installer && u.Checksum is { } sums)
@@ -159,7 +172,6 @@ internal static class Updates
         if (expected is null) throw new UpdateException("GitHub gave no checksum for this release's download, so it wasn't used.");
 
         Directory.CreateDirectory(Folder);
-        string file = Path.Combine(Folder, asset == u.Installer ? $"{SetupPrefix}{u.VersionText}.exe" : $"{ExeName}-{u.VersionText}.exe");
         // Another copy of the calculator (several can be open) may have downloaded and checked it already: it's used as it
         // is, never written over. A download goes to a name of its own first, so two at once don't get in each other's way.
         if (File.Exists(file))
@@ -167,7 +179,7 @@ internal static class Updates
             try
             {
                 Verify(file, asset.Size, expected);
-                progress?.Report(1);
+                progress.Report(1);
                 return file;
             }
             catch (Exception ex) when (ex is UpdateException or IOException or UnauthorizedAccessException)
@@ -175,7 +187,7 @@ internal static class Updates
                 Log.Warn("An update downloaded before can't be used, so it's downloaded again", ex);
             }
         }
-        string part = $"{file}.{Environment.ProcessId}.part";
+        string part = $"{file}.{Environment.ProcessId}-{++_parts}.part"; // (one that was just canceled may still have its own)
         try
         {
             using var response = await Http.GetAsync(asset.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -191,7 +203,7 @@ internal static class Updates
                 {
                     await output.WriteAsync(buffer.AsMemory(0, n), ct);
                     done += n;
-                    if (total > 0) progress?.Report((double)done / total);
+                    if (total > 0) progress.Report((double)done / total);
                 }
             }
             Verify(part, asset.Size, expected);

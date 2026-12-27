@@ -1,8 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using MultiScreenCalc.Core;
 using MultiScreenCalc.Models;
 using MultiScreenCalc.Services;
@@ -599,6 +602,66 @@ internal static class SelfTest
             Check("record skipped", UpdateRecord.Skipped(us, v15), true);
             Check("record skip per version", UpdateRecord.Skipped(us, new Version(1, 5, 1)), false);
 
+            // ---- Updater: one download at a time ----
+            // (Away from the window's thread, so waiting for it here can't lock up.)
+            string shared = Task.Run(async () =>
+            {
+                var said = new List<string>();
+                var downloads = new SharedDownload();
+                int started = 0;
+                TaskCompletionSource<string> end = new();
+                IProgress<double> report = null!;
+                CancellationToken stop = default;
+                Task<string> Get(string file, IProgress<double>? p = null, CancellationToken ct = default) => downloads.Get(file, (progress, token) =>
+                {
+                    started++;
+                    report = progress;
+                    stop = token;
+                    var mine = end = new TaskCompletionSource<string>();
+                    token.Register(() => mine.TrySetCanceled(token));
+                    return mine.Task;
+                }, p, ct);
+                static async Task<string> Outcome(Task<string> t)
+                {
+                    try { return await t.WaitAsync(TimeSpan.FromSeconds(5)); }
+                    catch (OperationCanceledException) { return "canceled"; }
+                    catch (Exception ex) { return ex.Message; }
+                }
+
+                var seen = new Seen();
+                Task<string> silent = Get("a");
+                report.Report(0.4);
+                Task<string> click = Get("a", seen);
+                report.Report(0.7);
+                end.SetResult("done");
+                said.Add($"{await Outcome(silent)} {await Outcome(click)} {started} {string.Join("/", seen.Values.Select(v => v.ToString(CultureInfo.InvariantCulture)))}");
+
+                using var cancel = new CancellationTokenSource();
+                silent = Get("a");
+                click = Get("a", seen, cancel.Token);
+                cancel.Cancel();
+                said.Add($"{await Outcome(click)} {stop.IsCancellationRequested}"); // the other one goes on
+                end.SetResult("done");
+                said.Add($"{await Outcome(silent)} {started}");
+
+                using var cancelAlone = new CancellationTokenSource();
+                click = Get("a", seen, cancelAlone.Token);
+                cancelAlone.Cancel();
+                said.Add($"{await Outcome(click)} {stop.IsCancellationRequested}"); // nobody left: it stops
+                click = Get("a");
+                said.Add(started.ToString()); // and the next one starts afresh
+                silent = Get("a");
+                end.SetException(new IOException("failed"));
+                said.Add($"{await Outcome(click)} {await Outcome(silent)}");
+                click = Get("a");
+                Task<string> other = Get("b");
+                said.Add(started.ToString()); // another file is a download of its own
+                end.SetResult("b done");
+                said.Add(await Outcome(other));
+                return string.Join("; ", said);
+            }).GetAwaiter().GetResult();
+            Check("downloads shared", shared, "done done 1 0.4/0.7; canceled False; done 2; canceled True; 4; failed failed; 6; b done");
+
             // ---- Active screen highlight ----
             static string Bg(ScreenViewModel s) => ((System.Windows.Media.SolidColorBrush)s.BackgroundBrush).Color.ToString();
             static string Bd(ScreenViewModel s) => ((System.Windows.Media.SolidColorBrush)s.BorderBrush).Color.ToString();
@@ -715,5 +778,12 @@ internal static class SelfTest
         log.Insert(0, $"{pass} passed, {fail} failed{Environment.NewLine}");
         File.WriteAllText(outPath, log.ToString());
         return fail;
+    }
+
+    /// <summary>Notes the progress it's told, right away (Progress&lt;T&gt; does so later, on another thread).</summary>
+    private sealed class Seen : IProgress<double>
+    {
+        public List<double> Values { get; } = new();
+        public void Report(double value) => Values.Add(value);
     }
 }
